@@ -1,0 +1,95 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Главная страница{% endblock %}
+
+{% block content %}
+<div class="p-5 mb-4 bg-light rounded-3">
+    <div class="container-fluid py-5">
+        <h1 class="display-5 fw-bold">Сервис email-рассылок</h1>
+        <p class="col-md-8 fs-4">Управление получателями, сообщениями и рассылками</p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Все рассылки</h5>
+        <a href="/mailing_create" class="btn btn-success btn-sm">Создать рассылку</a>
+    </div>
+    <div class="card-body">
+        {% if mailings %}
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Сообщение</th>
+                        <th>Дата начала</th>
+                        <th>Дата окончания</th>
+                        <th>Статус</th>
+                        <th>Получатели</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for mailing in mailings %}
+                    <tr>
+                        <td>{{ mailing.id }}</td>
+                        <td>{{ mailing.message.subject|truncatechars:30 }}</td>
+                        <td>{{ mailing.start_time|date:"d.m.Y H:i" }}</td>
+                        <td>{{ mailing.end_time|date:"d.m.Y H:i" }}</td>
+                        <td>
+                            <span class="badge 
+                                {% if mailing.status == 'Создана' %}bg-secondary
+                                {% elif mailing.status == 'Запущена' %}bg-success
+                                {% else %}bg-dark{% endif %}">
+                                {{ mailing.status }}
+                            </span>
+                        </td>
+                        <td>{{ mailing.recipients.count }}</td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <a href="/mailing_update" class="btn btn-outline-primary">Изменить</a>
+                                <a href="/mailing_delete" class="btn btn-outline-danger">Удалить</a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            <p class="mb-0">Нет созданных рассылок. <a href="/mailing_create" class="alert-link">Создайте первую рассылку</a></p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="row align-items-md-stretch">
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-dark rounded-3">
+            <h2>Всего рассылок</h2>
+            <p class="display-4">{{ total_mailings }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-primary rounded-3">
+            <h2>Активные</h2>
+            <p class="display-4">{{ active_mailings }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-success rounded-3">
+            <h2>Уникальные получатели</h2>
+            <p class="display-4">{{ unique_recipients }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 bg-warning rounded-3">
+            <h2>Пользователей</h2>
+            <p class="display-4">{{ total_users }}</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
