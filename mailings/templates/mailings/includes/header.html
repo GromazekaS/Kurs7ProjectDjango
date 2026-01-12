@@ -6,10 +6,10 @@
             </a>
 
             <div class="d-flex flex-wrap">
-                    <a href="/recipients" class="btn btn-outline-light me-2">Получатели</a>
-                    <a href="/messages" class="btn btn-outline-light me-2">Сообщения</a>
-                    <a href="/" class="btn btn-outline-light me-2">Рассылки</a>
-                    <a href="/attempts" class="btn btn-outline-light me-2">Попытки</a>
+                    <a href="{% url 'mailings:clients' %}" class="btn btn-outline-light me-2">Получатели</a>
+                    <a href="{% url 'mailings:messages' %}" class="btn btn-outline-light me-2">Сообщения</a>
+                    <a href="{% url 'mailings:mailings' %}" class="btn btn-outline-light me-2">Рассылки</a>
+                    <a href="/mailing/attempts" class="btn btn-outline-light me-2">Попытки</a>
                     <form method="post" action="/logout">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-warning me-2">Выход</button>

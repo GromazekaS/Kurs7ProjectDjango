@@ -1,0 +1,16 @@
+<nav class="nav flex-column bg-light rounded p-3">
+    <h5 class="border-bottom pb-2">Управление</h5>
+    
+    <div class="mb-3">
+        <a href="{% url 'mailings:client_create' %}" class="btn btn-success w-100 mb-2">Создать получателя</a>
+        <a href="{% url 'mailings:message_create' %}" class="btn btn-success w-100 mb-2">Создать сообщение</a>
+        <a href="{% url 'mailings:mailing_create' %}" class="btn btn-success w-100">Создать рассылку</a>
+    </div>
+
+    <div class="nav flex-column">
+        <a class="nav-link link-dark" href="{% url 'mailings:clients' %}">📇 Все получатели</a>
+        <a class="nav-link link-dark" href="{% url 'mailings:messages' %}">✉️ Все сообщения</a>
+        <a class="nav-link link-dark" href="{% url 'mailings:mailings' %}">📬 Все рассылки</a>
+        <a class="nav-link link-dark" href="/attempts">📊 Все попытки</a>
+    </div>
+</nav>

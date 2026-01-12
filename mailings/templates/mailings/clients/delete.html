@@ -1,0 +1,89 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Удаление клиента #{{ object.id }}{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-danger text-white">
+                    <h4 class="mb-0"><i class="bi bi-exclamation-triangle"></i> Подтверждение удаления</h4>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-danger">
+                        <h5 class="alert-heading">Внимание!</h5>
+                        <p class="mb-0">Вы собираетесь удалить клиента #{{ object.id }}. Это действие необратимо.</p>
+                    </div>
+                    
+                    <div class="card mb-4">
+                        <div class="card-header">
+                            <h5 class="mb-0">Информация о клиенте</h5>
+                        </div>
+                        <div class="card-body">
+                            <table class="table table-sm">
+                                <tr>
+                                    <th>ID:</th>
+                                    <td>{{ object.id }}</td>
+                                </tr>
+                                <tr>
+                                    <th>ФИО:</th>
+                                    <td>{{ object.full_name }}</td>
+                                </tr>
+                                <tr>
+                                    <th>Email:</th>
+                                    <td>{{ object.email }}</td>
+                                </tr>
+                                <tr>
+                                    <th>Участвует в рассылках:</th>
+                                    <td>
+                                        {% if mailings_count > 0 %}
+                                            <span class="badge bg-danger">{{ mailings_count }}</span>
+                                        {% else %}
+                                            <span class="text-success">Не участвует</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% if object.comment %}
+                                <tr>
+                                    <th>Комментарий:</th>
+                                    <td>{{ object.comment }}</td>
+                                </tr>
+                                {% endif %}
+                            </table>
+                        </div>
+                    </div>
+                    
+                    {% if mailings_count > 0 %}
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-circle"></i>
+                        <strong>Внимание!</strong> Этот клиент участвует в {{ mailings_count }} рассылках:
+                        <ul class="mb-0 mt-2">
+                            {% for mailing in mailings_list %}
+                            <li>Рассылка #{{ mailing.id }}: {{ mailing.start_time|date:"d.m.Y" }} - {{ mailing.end_time|date:"d.m.Y" }}</li>
+                            {% endfor %}
+                            {% if mailings_count > 5 %}
+                            <li>... и еще {{ mailings_count|add:"-5" }} рассылок</li>
+                            {% endif %}
+                        </ul>
+                    </div>
+                    {% endif %}
+                    
+                    <form method="post">
+                        {% csrf_token %}
+                        <div class="d-flex justify-content-between">
+                            <a href="{% url 'mailings:clients' %}" class="btn btn-secondary">
+                                <i class="bi bi-arrow-left"></i> Отмена
+                            </a>
+                            <button type="submit" class="btn btn-danger" onclick="return confirm('Вы уверены, что хотите удалить этого клиента?')">
+                                <i class="bi bi-trash"></i> Удалить клиента
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

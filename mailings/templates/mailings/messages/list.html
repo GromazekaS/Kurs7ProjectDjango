@@ -1,0 +1,47 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Сообщения{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1>Сообщения</h1>
+    <a href="{% url 'mailings:message_create' %}" class="btn btn-success">Создать сообщение</a>
+</div>
+
+{% if messages_list %}
+<div class="table-responsive">
+    <table class="table table-hover">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Тема письма</th>
+                <th>Тело письма</th>
+                <th>Используется в рассылках</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for message in messages_list %}
+            <tr>
+                <td>{{ message.id }}</td>
+                <td>{{ message.subject }}</td>
+                <td>{{ message.body|truncatechars:50 }}</td>
+                <td>{{ message.mailings.count }}</td>
+                <td>
+                    <div class="btn-group btn-group-sm">
+                        <a href="{% url 'mailings:message_update' message.id %}" class="btn btn-outline-primary">Изменить</a>
+                        <a href="{% url 'mailings:message_delete' message.id %}" class="btn btn-outline-danger">Удалить</a>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-info">
+    <p class="mb-0">Нет созданных сообщений. <a href="{% url 'mailings:message_create' %}" class="alert-link">Создайте первое сообщение</a></p>
+</div>
+{% endif %}
+{% endblock %}

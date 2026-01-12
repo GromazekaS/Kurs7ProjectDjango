@@ -1,0 +1,209 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Создание рассылки{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0"><i class="bi bi-plus-circle"></i> Создание новой рассылки</h4>
+                </div>
+                <div class="card-body">
+                    <form method="post" id="mailingForm">
+                        {% csrf_token %}
+                        
+                        {% if form.non_field_errors %}
+                        <div class="alert alert-danger">
+                            {% for error in form.non_field_errors %}
+                                {{ error }}
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="{{ form.start_time.id_for_label }}" class="form-label">
+                                    <i class="bi bi-calendar-plus"></i> Дата и время начала *
+                                </label>
+                                <input type="text" 
+                                       name="{{ form.start_time.name }}" 
+                                       id="{{ form.start_time.id_for_label }}" 
+                                       class="form-control datetimepicker {% if form.start_time.errors %}is-invalid{% endif %}"
+                                       value="{{ form.start_time.value|default:'' }}"
+                                       required
+                                       autocomplete="off">
+                                {% if form.start_time.errors %}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.start_time.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                <div class="form-text">Рассылка начнется с указанного времени</div>
+                            </div>
+                            
+                            <div class="col-md-6 mb-3">
+                                <label for="{{ form.end_time.id_for_label }}" class="form-label">
+                                    <i class="bi bi-calendar-check"></i> Дата и время окончания *
+                                </label>
+                                <input type="text" 
+                                       name="{{ form.end_time.name }}" 
+                                       id="{{ form.end_time.id_for_label }}" 
+                                       class="form-control datetimepicker {% if form.end_time.errors %}is-invalid{% endif %}"
+                                       value="{{ form.end_time.value|default:'' }}"
+                                       required
+                                       autocomplete="off">
+                                {% if form.end_time.errors %}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.end_time.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                <div class="form-text">Рассылка завершится в указанное время</div>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="{{ form.message.id_for_label }}" class="form-label">
+                                <i class="bi bi-chat-text"></i> Сообщение для рассылки *
+                            </label>
+                            <select name="{{ form.message.name }}" 
+                                    id="{{ form.message.id_for_label }}" 
+                                    class="form-select {% if form.message.errors %}is-invalid{% endif %}"
+                                    required>
+                                <option value="">Выберите сообщение...</option>
+                                {% for message in message_templates %}
+                                <option value="{{ message.id }}" 
+                                        {% if form.message.value|stringformat:"s" == message.id|stringformat:"s" %}selected{% endif %}>
+                                    {{ message.subject }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            {% if form.message.errors %}
+                                <div class="invalid-feedback">
+                                    {% for error in form.message.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                            <div class="form-text">
+                                <a href="{% url 'mailings:message_create' %}" class="btn btn-sm btn-outline-primary mt-1">
+                                    <i class="bi bi-plus"></i> Создать новое сообщение
+                                </a>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="{{ form.recipients.id_for_label }}" class="form-label">
+                                <i class="bi bi-people"></i> Получатели *
+                            </label>
+                            <select name="{{ form.recipients.name }}" 
+                                    id="{{ form.recipients.id_for_label }}" 
+                                    class="form-select {% if form.recipients.errors %}is-invalid{% endif %}"
+                                    multiple
+                                    required
+                                    size="5">
+                                {% for client in clients %}
+                                <option value="{{ client.id }}" 
+                                        {% if client.id in form.recipients.value|default:'' %}selected{% endif %}>
+                                    {{ client.full_name }} ({{ client.email }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                            {% if form.recipients.errors %}
+                                <div class="invalid-feedback">
+                                    {% for error in form.recipients.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                            <div class="form-text">
+                                Удерживайте Ctrl (Cmd на Mac) для выбора нескольких получателей
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex justify-content-between mt-4">
+                            <a href="{% url 'mailings:mailings' %}" class="btn btn-secondary">
+                                <i class="bi bi-arrow-left"></i> Отмена
+                            </a>
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-circle"></i> Создать рассылку
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            
+            <!-- Предпросмотр выбранного сообщения -->
+            <div class="card mt-4" id="messagePreview" style="display: none;">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="bi bi-eye"></i> Предпросмотр сообщения</h5>
+                </div>
+                <div class="card-body">
+                    <h6 id="previewSubject"></h6>
+                    <p id="previewBody" class="mb-0"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Инициализация datetimepicker
+    flatpickr('.datetimepicker', {
+        enableTime: true,
+        dateFormat: "Y-m-d H:i",
+        time_24hr: true,
+        locale: "ru",
+        minDate: "today"
+    });
+    
+    // Предпросмотр сообщения
+    const messageSelect = document.getElementById('{{ form.message.id_for_label }}');
+    const messagePreview = document.getElementById('messagePreview');
+    const previewSubject = document.getElementById('previewSubject');
+    const previewBody = document.getElementById('previewBody');
+    
+    // Загружаем данные сообщений для предпросмотра
+    const messagesData = {
+        {% for message in message_templates %}
+        '{{ message.id }}': {
+            subject: '{{ message.subject|escapejs }}',
+            body: '{{ message.body|escapejs|truncatechars:200 }}'
+        },
+        {% endfor %}
+    };
+    
+    messageSelect.addEventListener('change', function() {
+        const messageId = this.value;
+        if (messageId && messagesData[messageId]) {
+            previewSubject.textContent = messagesData[messageId].subject;
+            previewBody.textContent = messagesData[messageId].body;
+            messagePreview.style.display = 'block';
+        } else {
+            messagePreview.style.display = 'none';
+        }
+    });
+    
+    // Если уже выбрано сообщение при загрузке
+    if (messageSelect.value && messagesData[messageSelect.value]) {
+        previewSubject.textContent = messagesData[messageSelect.value].subject;
+        previewBody.textContent = messagesData[messageSelect.value].body;
+        messagePreview.style.display = 'block';
+    }
+});
+</script>
+{% endblock %}
