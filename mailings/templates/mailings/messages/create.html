@@ -62,7 +62,7 @@
                     </div>
                     
                     <div class="d-flex justify-content-between">
-                        <a href="{% url 'mailings:messages' %}" class="btn btn-secondary">Отмена</a>
+                        <a href="{% url 'mailings:message_list' %}" class="btn btn-secondary">Отмена</a>
                         <button type="submit" class="btn btn-primary">
                             {% if form.instance.pk %}Сохранить изменения{% else %}Создать сообщение{% endif %}
                         </button>

@@ -1,15 +1,61 @@
 {% extends 'mailings/base.html' %}
-{% load static %}
 
 {% block title %}Сообщения{% endblock %}
 
 {% block content %}
+<!-- Отладочная информация
+<div class="alert alert-secondary">
+    <h5 class="alert-heading">Отладочная информация:</h5>
+    <p><strong>Пользователь:</strong> {{ user.username }} (ID: {{ user.id }})</p>
+    <p><strong>Email подтвержден:</strong>
+        {% if user.profile.email_confirmed %}Да{% else %}Нет{% endif %}
+    </p>
+    <p><strong>Заблокирован:</strong>
+        {% if user.profile.blocked %}Да{% else %}Нет{% endif %}
+    </p>
+
+    <p><strong>Права доступа:</strong></p>
+    <ul class="mb-0">
+        <li>mailing.can_view_all_mailings: {% if perms.mailing.can_view_all_mailings %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_view_all_clients: {% if perms.mailing.can_view_all_clients %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_view_all_messages: {% if perms.mailing.can_view_all_messages %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_disable_mailings: {% if perms.mailing.can_disable_mailings %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_block_mailings: {% if perms.mailing.can_block_mailings %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_disable_messages: {% if perms.mailing.can_disable_messages %}✅ Да{% else %}❌ Нет{% endif %}</li>
+        <li>mailing.can_block_clients: {% if perms.mailing.can_block_clients %}✅ Да{% else %}❌ Нет{% endif %}</li>
+    </ul>
+
+    <p class="mt-2"><strong>Группы пользователя:</strong></p>
+    <ul class="mb-0">
+        {% for group in user.groups.all %}
+        <li>{{ group.name }}</li>
+        {% empty %}
+        <li>Нет групп</li>
+        {% endfor %}
+    </ul>
+
+    <p class="mt-2"><strong>Статистика:</strong></p>
+    <ul class="mb-0">
+        <li>Всего сообщений в базе: {{ total_messages_count|default:"Неизвестно" }}</li>
+        <li>Показано сообщений: {{ messages|length }}</li>
+        <li>Владелец первого сообщения: {% if messages.0.owner %}{{ messages.0.owner.username }}{% else %}Нет владельца{% endif %}</li>
+    </ul>
+</div>
+
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1>Сообщения</h1>
     <a href="{% url 'mailings:message_create' %}" class="btn btn-success">Создать сообщение</a>
 </div>
 
-{% if messages_list %}
+Отладочная информация -->
+
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1>Сообщения</h1>
+    <a href="{% url 'mailings:message_create' %}" class="btn btn-success">Создать сообщение</a>
+</div>
+
+{% if object_list %}
 <div class="table-responsive">
     <table class="table table-hover">
         <thead>
@@ -17,16 +63,30 @@
                 <th>ID</th>
                 <th>Тема письма</th>
                 <th>Тело письма</th>
+                {% if perms.mailings.can_view_all_mailings %}
+                <th>Владелец</th>
+                {% endif %}
                 <th>Используется в рассылках</th>
                 <th>Действия</th>
             </tr>
         </thead>
         <tbody>
-            {% for message in messages_list %}
+            {% for message in object_list %}
             <tr>
                 <td>{{ message.id }}</td>
                 <td>{{ message.subject }}</td>
                 <td>{{ message.body|truncatechars:50 }}</td>
+
+                {% if perms.mailings.can_view_all_mailings %}
+                <td>
+                    {% if message.owner %}
+                        {{ message.owner.username }}
+                    {% else %}
+                        <span class="text-muted">—</span>
+                    {% endif %}
+                </td>
+                {% endif %}
+
                 <td>{{ message.mailings.count }}</td>
                 <td>
                     <div class="btn-group btn-group-sm">
@@ -39,6 +99,56 @@
         </tbody>
     </table>
 </div>
+<!-- Пагинация -->
+{% if is_paginated %}
+<nav aria-label="Навигация по страницам">
+    <ul class="pagination justify-content-center">
+        {% if page_obj.has_previous %}
+        <li class="page-item">
+            <a class="page-link" href="?page=1{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}">
+                <i class="bi bi-chevron-double-left"></i> Первая
+            </a>
+        </li>
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}">
+                <i class="bi bi-chevron-left"></i> Назад
+            </a>
+        </li>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+            {% if page_obj.number == num %}
+            <li class="page-item active">
+                <span class="page-link">{{ num }}</span>
+            </li>
+            {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ num }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}">{{ num }}</a>
+            </li>
+            {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}">
+                Вперед <i class="bi bi-chevron-right"></i>
+            </a>
+        </li>
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.search %}&search={{ request.GET.search }}{% endif %}">
+                Последняя <i class="bi bi-chevron-double-right"></i>
+            </a>
+        </li>
+        {% endif %}
+    </ul>
+</nav>
+
+<div class="text-center text-muted mt-2">
+    Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+    • Всего сообщений: {{ page_obj.paginator.count }}
+</div>
+{% endif %}
+<!-- Пагинация -->
 {% else %}
 <div class="alert alert-info">
     <p class="mb-0">Нет созданных сообщений. <a href="{% url 'mailings:message_create' %}" class="alert-link">Создайте первое сообщение</a></p>

@@ -1,0 +1,40 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Главная страница{% endblock %}
+
+{% block content %}
+<div class="p-5 mb-4 bg-light rounded-3">
+    <div class="container-fluid py-5">
+        <h1 class="display-5 fw-bold">Сервис email-рассылок</h1>
+        <p class="col-md-8 fs-4">Управление получателями, сообщениями и рассылками</p>
+    </div>
+</div>
+
+<div class="row align-items-md-stretch">
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-dark rounded-3">
+            <h2>Всего рассылок</h2>
+            <p class="display-4">{{ total_mailings }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-primary rounded-3">
+            <h2>Активные</h2>
+            <p class="display-4">{{ active_mailings }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 text-white bg-success rounded-3">
+            <h2>Уникальные получатели</h2>
+            <p class="display-4">{{ unique_recipients }}</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="h-100 p-5 bg-warning rounded-3">
+            <h2>Пользователей</h2>
+            <p class="display-4">{{ total_users }}</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

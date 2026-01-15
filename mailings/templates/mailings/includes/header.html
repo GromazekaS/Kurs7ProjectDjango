@@ -1,22 +1,137 @@
 <header class="p-3 bg-dark text-white">
-    <div class="container">
-        <div class="d-flex flex-wrap align-items-center justify-content-between">
-            <a href="/mailings" class="d-flex align-items-center mb-2 mb-lg-0 text-white text-decoration-none">
-                <span class="fs-4">MailingService</span>
-            </a>
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="{% url 'mailings:index' %}">
+            <i class="bi bi-envelope-fill"></i> Система рассылок
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-nav me-auto">
+                {% if user.is_authenticated %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'mailings:index' %}">
+                        <i class="bi bi-house-door"></i> Главная
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'mailings:mailings' %}">
+                        <i class="bi bi-send"></i> Рассылки
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'mailings:message_list' %}">
+                        <i class="bi bi-chat-text"></i> Сообщения
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'mailings:clients' %}">
+                        <i class="bi bi-people"></i> Клиенты
+                    </a>
+                </li>
 
-            <div class="d-flex flex-wrap">
-                    <a href="{% url 'mailings:clients' %}" class="btn btn-outline-light me-2">Получатели</a>
-                    <a href="{% url 'mailings:messages' %}" class="btn btn-outline-light me-2">Сообщения</a>
-                    <a href="{% url 'mailings:mailings' %}" class="btn btn-outline-light me-2">Рассылки</a>
-                    <a href="/mailing/attempts" class="btn btn-outline-light me-2">Попытки</a>
-                    <form method="post" action="/logout">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-warning me-2">Выход</button>
-                    </form>
-            </div>
+                {% if perms.mailings.can_view_all_mailings %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'mailings:user_list' %}">
+                        <i class="bi bi-people-fill"></i> Пользователи
+                    </a>
+                </li>
+                {% endif %}
+                {% endif %}
+            </ul>
+
+<ul class="navbar-nav">
+    {% if user.is_authenticated %}
+    <li class="nav-item dropdown">
+        <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button"
+           data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-person-circle"></i>
+            <span class="d-none d-md-inline">{{ user.username }}</span>
+            {% if user.profile.blocked %}
+            <span class="badge bg-danger">Заблокирован</span>
+            {% elif not user.profile.email_confirmed %}
+            <span class="badge bg-warning">Не подтвержден</span>
+            {% endif %}
+        </a>
+        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
+            <li>
+                <a class="dropdown-item" href="{% url 'mailings:profile' %}">
+                    <i class="bi bi-person"></i> Профиль
+                </a>
+            </li>
+            <li>
+                <a class="dropdown-item" href="{% url 'password_reset' %}">
+                    <i class="bi bi-key"></i> Сменить пароль
+                </a>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <a class="dropdown-item" href="{% url 'logout' %}">
+                    <i class="bi bi-box-arrow-right"></i> Выйти
+                </a>
+            </li>
+        </ul>
+    </li>
+    {% else %}
+    <li class="nav-item">
+        <a class="nav-link" href="{% url 'login' %}">
+            <i class="bi bi-box-arrow-in-right"></i> <span class="d-none d-md-inline">Войти</span>
+        </a>
+    </li>
+    {% endif %}
+</ul>
+
+ <!--
+            <ul class="navbar-nav">
+                {% if user.is_authenticated %}
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
+                        <i class="bi bi-person-circle"></i> {{ user.username }}
+                        {% if user.profile.blocked %}
+                        <span class="badge bg-danger">Заблокирован</span>
+                        {% elif not user.profile.email_confirmed %}
+                        <span class="badge bg-warning">Не подтвержден</span>
+                        {% endif %}
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li>
+                            <a class="dropdown-item" href="#">
+                                <i class="bi bi-person"></i> Профиль
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="{% url 'password_reset' %}">
+                                <i class="bi bi-key"></i> Сменить пароль
+                            </a>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <a class="dropdown-item" href="{% url 'logout' %}">
+                                <i class="bi bi-box-arrow-right"></i> Выйти
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% else %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'login' %}">
+                        <i class="bi bi-box-arrow-in-right"></i> Войти
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'register' %}">
+                        <i class="bi bi-person-plus"></i> Регистрация
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+-->
         </div>
     </div>
+</nav>
+
+
 </header>
 
 <div class="container mt-3">

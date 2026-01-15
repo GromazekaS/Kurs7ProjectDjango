@@ -68,6 +68,9 @@
                     <th>ID</th>
                     <th>ФИО</th>
                     <th>Email</th>
+                    {% if perms.mailings.can_view_all_mailings %}
+                    <th>Добавил</th>
+                    {% endif %}
                     <th>Комментарий</th>
                     <th>В рассылках</th>
                     <th>Действия</th>
@@ -84,6 +87,15 @@
                         <a href="mailto:{{ client.email }}" class="text-decoration-none">
                             {{ client.email }}
                         </a>
+                    </td>
+                    <td>
+                    {% if perms.mailings.can_view_all_mailings %}
+                        {% if clients.owner %}
+                            {{ clients.owner.username }}
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endif %}
+                    {% endif %}
                     </td>
                     <td>
                         {% if client.comment %}

@@ -2,86 +2,193 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.views.generic import TemplateView, ListView, CreateView, UpdateView, DeleteView, DetailView
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse_lazy
-from django.contrib.auth.models import User
 from django.utils import timezone
 from django.db.models import Count, Q
 from django.contrib import messages as django_messages
+from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied, ValidationError
 from .models import Client, Message, Mailing
+from .mixins import OwnerRequiredMixin, ManagerRequiredMixin, UserAccessMixin
 
 
 class IndexView(TemplateView):
+    """Главная страница со статистикой"""
     template_name = 'mailings/index.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-
-        # Получаем текущее время для вычисления активных рассылок
         now = timezone.now()
 
-        # Общая статистика
-        context['total_mailings'] = Mailing.objects.count()
-        context['total_clients'] = Client.objects.count()
-        context['total_messages'] = Message.objects.count()
+        # Для неавторизованных пользователей показываем общую статистику
+        if not self.request.user.is_authenticated:
+            context['total_mailings'] = Mailing.objects.count()
+            context['total_clients'] = Client.objects.count()
+            context['total_messages'] = Message.objects.count()
+            context['total_users'] = User.objects.count()
+            context['active_mailings'] = Mailing.objects.filter(
+                start_time__lte=now,
+                end_time__gte=now,
+                is_active=True
+            ).count()
 
-        # Активные рассылки (статус "Запущена")
-        context['active_mailings'] = Mailing.objects.filter(
-            start_time__lte=now,
-            end_time__gte=now
-        ).count()
+            # Уникальные получатели
+            context['unique_recipients'] = Client.objects.filter(
+                mailings__isnull=False
+            ).distinct().count()
+            return context
 
-        # Уникальные получатели (клиенты, которые есть хотя бы в одной рассылке)
-        # Получаем все рассылки и собираем уникальных клиентов
-        mailings = Mailing.objects.all().prefetch_related('recipients')
-        unique_client_ids = set()
-        for mailing in mailings:
-            for client in mailing.recipients.all():
-                unique_client_ids.add(client.id)
-        context['unique_recipients'] = len(unique_client_ids)
+        # Проверяем, заблокирован ли пользователь
+        if hasattr(self.request.user, 'profile') and self.request.user.profile.blocked:
+            context['user_blocked'] = True
+            return context
 
-        # Количество пользователей (стандартные пользователи Django)
-        context['total_users'] = Client.objects.count()
+        # Для менеджеров показываем всю статистику
+        if self.request.user.has_perm('mailings.can_view_all_mailings'):
+            context['total_mailings'] = Mailing.objects.count()
+            context['total_clients'] = Client.objects.count()
+            context['total_messages'] = Message.objects.count()
+            context['total_users'] = User.objects.count()
+            context['active_mailings'] = Mailing.objects.filter(
+                start_time__lte=now,
+                end_time__gte=now,
+                is_active=True
+            ).count()
+            context['unique_recipients'] = Client.objects.filter(
+                mailings__isnull=False
+            ).distinct().count()
+
+            # Дополнительная статистика для менеджеров
+            context['blocked_users'] = User.objects.filter(
+                profile__blocked=True
+            ).count()
+            context['disabled_mailings'] = Mailing.objects.filter(
+                is_active=False
+            ).count()
+            context['unconfirmed_users'] = User.objects.filter(
+                profile__email_confirmed=False
+            ).count()
+        else:
+            # Для обычных пользователей показываем только их статистику
+            user_mailings = Mailing.objects.filter(owner=self.request.user)
+            user_clients = Client.objects.filter(owner=self.request.user)
+            user_messages = Message.objects.filter(owner=self.request.user)
+
+            context['total_mailings'] = user_mailings.count()
+            context['total_clients'] = user_clients.count()
+            context['total_messages'] = user_messages.count()
+            context['total_users'] = User.objects.count()
+
+            context['active_mailings'] = user_mailings.filter(
+                start_time__lte=now,
+                end_time__gte=now,
+                is_active=True
+            ).count()
+
+            # Уникальные получатели пользователя
+            unique_client_ids = set()
+            for mailing in user_mailings:
+                for client in mailing.recipients.all():
+                    unique_client_ids.add(client.id)
+            context['unique_recipients'] = len(unique_client_ids)
+
+            # Статистика по статусам для пользователя
+            context['created_mailings'] = user_mailings.filter(
+                start_time__gt=now,
+                is_active=True
+            ).count()
+            context['completed_mailings'] = user_mailings.filter(
+                end_time__lt=now,
+                is_active=True
+            ).count()
+            context['disabled_mailings'] = user_mailings.filter(
+                is_active=False
+            ).count()
 
         return context
 
 
-# Блок CRUD для Mailing
+# ============ РАБОТА С РАССЫЛКАМИ ============
 
-class MailingListView(ListView):
-    """Список всех рассылок"""
+class MailingListView(UserAccessMixin, ListView):
+    """Список рассылок"""
     model = Mailing
     template_name = 'mailings/mailings/list.html'
     context_object_name = 'mailings'
     paginate_by = 20
 
     def get_queryset(self):
-        # Аннотируем количество получателей для каждой рассылки
-        queryset = Mailing.objects.annotate(
-            recipients_count=Count('recipients')
-        ).select_related('message').prefetch_related('recipients')
+        # Для менеджеров показываем все рассылки
+        if self.request.user.has_perm('mailings.can_view_all_mailings'):
+            queryset = Mailing.objects.all()
+        else:
+            # Для обычных пользователей показываем только их рассылки
+            queryset = Mailing.objects.filter(owner=self.request.user)
 
-        # Фильтрация по статусу, если указан в параметрах
+        # Аннотируем количество получателей
+        queryset = queryset.annotate(
+            recipients_count=Count('recipients')
+        ).select_related('message', 'owner').prefetch_related('recipients')
+
+        # Фильтрация по статусу
         status = self.request.GET.get('status')
+        now = timezone.now()
+
         if status:
-            now = timezone.now()
             if status == 'created':
-                queryset = queryset.filter(start_time__gt=now)
+                queryset = queryset.filter(start_time__gt=now, is_active=True)
             elif status == 'active':
-                queryset = queryset.filter(start_time__lte=now, end_time__gte=now)
+                queryset = queryset.filter(start_time__lte=now, end_time__gte=now, is_active=True)
             elif status == 'completed':
-                queryset = queryset.filter(end_time__lt=now)
+                queryset = queryset.filter(end_time__lt=now, is_active=True)
+            elif status == 'disabled':
+                queryset = queryset.filter(is_active=False)
 
         return queryset.order_by('-start_time')
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        now = timezone.now()
 
-class MailingCreateView(CreateView):
+        # Определяем набор рассылок для статистики
+        if self.request.user.has_perm('mailings.can_view_all_mailings'):
+            mailings = Mailing.objects.all()
+        else:
+            mailings = Mailing.objects.filter(owner=self.request.user)
+
+        context['total_mailings'] = mailings.count()
+        context['created_mailings'] = mailings.filter(
+            start_time__gt=now,
+            is_active=True
+        ).count()
+        context['active_mailings'] = mailings.filter(
+            start_time__lte=now,
+            end_time__gte=now,
+            is_active=True
+        ).count()
+        context['completed_mailings'] = mailings.filter(
+            end_time__lt=now,
+            is_active=True
+        ).count()
+        context['disabled_mailings'] = mailings.filter(
+            is_active=False
+        ).count()
+
+        context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_mailings')
+        return context
+
+
+class MailingCreateView(UserAccessMixin, CreateView):
     """Создание новой рассылки"""
     model = Mailing
     template_name = 'mailings/mailings/create.html'
     fields = ['start_time', 'end_time', 'message', 'recipients']
-    success_url = reverse_lazy('mailings:mailings')
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:mailings')
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
+
         # Настраиваем виджеты для полей
         form.fields['start_time'].widget.attrs.update({
             'class': 'form-control datetimepicker',
@@ -98,19 +205,29 @@ class MailingCreateView(CreateView):
             'class': 'form-control',
             'style': 'height: 150px;'
         })
+
+        # Показываем только клиентов текущего пользователя
+        if not self.request.user.has_perm('mailings.can_view_all_clients'):
+            form.fields['recipients'].queryset = Client.objects.filter(owner=self.request.user)
+        # Показываем только сообщения текущего пользователя
+        if not self.request.user.has_perm('mailings.can_view_all_messages'):
+            form.fields['message'].queryset = Message.objects.filter(owner=self.request.user)
+
         return form
 
     def form_valid(self, form):
-        # Дополнительная валидация
+        # Устанавливаем владельца
         mailing = form.save(commit=False)
+        mailing.owner = self.request.user
 
-        # Проверка дат
-        if mailing.start_time < timezone.now():
-            form.add_error('start_time', 'Дата начала не может быть в прошлом.')
-            return self.form_invalid(form)
-
-        if mailing.start_time >= mailing.end_time:
-            form.add_error('end_time', 'Дата окончания должна быть позже даты начала.')
+        # Вызываем полную валидацию модели (включая clean())
+        try:
+            mailing.full_clean()
+        except ValidationError as e:
+            # Добавляем ошибки валидации в форму
+            for field, errors in e.error_dict.items():
+                for error in errors:
+                    form.add_error(field, error)
             return self.form_invalid(form)
 
         response = super().form_valid(form)
@@ -119,22 +236,29 @@ class MailingCreateView(CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['clients'] = Client.objects.all()
-        context['message_templates'] = Message.objects.all()
+        # Для выбора клиентов и сообщений
+        context['clients'] = Client.objects.filter(owner=self.request.user)
+        context['message_templates'] = Message.objects.filter(owner=self.request.user)
         return context
 
 
-class MailingUpdateView(UpdateView):
+class MailingUpdateView(UserAccessMixin, UpdateView):
     """Редактирование рассылки"""
     model = Mailing
     template_name = 'mailings/mailings/update.html'
-    fields = ['start_time', 'end_time', 'message', 'recipients']
 
     def get_success_url(self):
         return reverse_lazy('mailings:mailings')
 
+    def get_fields(self):
+        # Менеджеры могут менять статус активности
+        if self.request.user.has_perm('mailings.can_disable_mailings'):
+            return ['start_time', 'end_time', 'message', 'recipients', 'is_active']
+        return ['start_time', 'end_time', 'message', 'recipients']
+
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
+
         # Настраиваем виджеты
         form.fields['start_time'].widget.attrs.update({
             'class': 'form-control datetimepicker'
@@ -149,18 +273,31 @@ class MailingUpdateView(UpdateView):
             'class': 'form-control',
             'style': 'height: 150px;'
         })
+
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_mailings'):
+            # Проверяем, что пользователь является владельцем
+            if self.object.owner != self.request.user:
+                raise PermissionDenied("У вас нет прав для редактирования этой рассылки")
+
+            # Показываем только клиентов текущего пользователя
+            form.fields['recipients'].queryset = Client.objects.filter(owner=self.request.user)
+            # Показываем только сообщения текущего пользователя
+            form.fields['message'].queryset = Message.objects.filter(owner=self.request.user)
+
         return form
 
     def form_valid(self, form):
         mailing = form.save(commit=False)
 
-        # Проверка дат
-        if mailing.start_time < timezone.now():
-            form.add_error('start_time', 'Дата начала не может быть в прошлом.')
-            return self.form_invalid(form)
-
-        if mailing.start_time >= mailing.end_time:
-            form.add_error('end_time', 'Дата окончания должна быть позже даты начала.')
+        # Вызываем полную валидацию модели (включая clean())
+        try:
+            mailing.full_clean()
+        except ValidationError as e:
+            # Добавляем ошибки валидации в форму
+            for field, errors in e.error_dict.items():
+                for error in errors:
+                    form.add_error(field, error)
             return self.form_invalid(form)
 
         response = super().form_valid(form)
@@ -169,16 +306,33 @@ class MailingUpdateView(UpdateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['clients'] = Client.objects.all()
-        context['message_templates'] = Message.objects.all()
+        # Для выбора клиентов и сообщений
+        if not self.request.user.has_perm('mailings.can_view_all_clients'):
+            context['clients'] = Client.objects.filter(owner=self.request.user)
+        else:
+            context['clients'] = Client.objects.all()
+
+        if not self.request.user.has_perm('mailings.can_view_all_messages'):
+            context['message_templates'] = Message.objects.filter(owner=self.request.user)
+        else:
+            context['message_templates'] = Message.objects.all()
+
+        context['can_disable'] = self.request.user.has_perm('mailings.can_disable_mailings')
         return context
 
 
-class MailingDeleteView(DeleteView):
+class MailingDeleteView(UserAccessMixin, DeleteView):
     """Удаление рассылки"""
     model = Mailing
     template_name = 'mailings/mailings/delete.html'
     success_url = reverse_lazy('mailings:mailings')
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_mailings') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для удаления этой рассылки")
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -191,12 +345,18 @@ class MailingDeleteView(DeleteView):
         return super().form_valid(form)
 
 
-# Опционально: Детальный просмотр рассылки
-class MailingDetailView(DetailView):
+class MailingDetailView(UserAccessMixin, DetailView):
     """Детальный просмотр рассылки"""
     model = Mailing
     template_name = 'mailings/mailings/detail.html'
     context_object_name = 'mailing'
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_mailings') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для просмотра этой рассылки")
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -205,57 +365,21 @@ class MailingDetailView(DetailView):
         # Добавляем дополнительную информацию
         context['recipients_list'] = mailing.recipients.all()
         context['mailing_status'] = mailing.status
-
-        # Статистика по получателям
         context['total_recipients'] = mailing.recipients.count()
+
+        # Проверяем, может ли пользователь редактировать/удалять
+        context['can_edit'] = (
+                self.request.user.has_perm('mailings.can_view_all_mailings') or
+                mailing.owner == self.request.user
+        )
+        context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_mailings')
 
         return context
 
-# Блок CRUD для сообщений
 
-class MessageListView(ListView):
-    model = Message
-    template_name = 'mailings/messages/list.html'
-    context_object_name = 'messages_list'
+# ============ РАБОТА С КЛИЕНТАМИ ============
 
-    def get_queryset(self):
-        # Аннотируем количество связанных рассылок для каждого сообщения
-        return Message.objects.annotate(
-            mailing_count=Count('mailings')
-        ).order_by('-id')
-
-
-class MessageCreateView(CreateView):
-    model = Message
-    template_name = 'mailings/messages/create.html'
-    fields = ['subject', 'body']
-    success_url = reverse_lazy('mailings:messages')
-
-    def form_valid(self, form):
-        # Можно добавить дополнительную логику при сохранении
-        return super().form_valid(form)
-
-
-class MessageUpdateView(UpdateView):
-    model = Message
-    template_name = 'mailings/messages/create.html'
-    fields = ['subject', 'body']
-    success_url = reverse_lazy('mailings:messages')
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(Message, pk=self.kwargs.get('pk'))
-
-
-class MessageDeleteView(DeleteView):
-    model = Message
-    template_name = 'mailings/messages/delete.html'
-    success_url = reverse_lazy('mailings:messages')
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(Message, pk=self.kwargs.get('pk'))
-
-
-class ClientListView(ListView):
+class ClientListView(UserAccessMixin, ListView):
     """Список всех клиентов"""
     model = Client
     template_name = 'mailings/clients/list.html'
@@ -263,9 +387,14 @@ class ClientListView(ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        queryset = Client.objects.all()
+        # Для менеджеров показываем всех клиентов
+        if self.request.user.has_perm('mailings.can_view_all_clients'):
+            queryset = Client.objects.all()
+        else:
+            # Для обычных пользователей показываем только их клиентов
+            queryset = Client.objects.filter(owner=self.request.user)
 
-        # Поиск по имени или email
+        # Поиск по имени, email или комментарию
         search_query = self.request.GET.get('search')
         if search_query:
             queryset = queryset.filter(
@@ -279,22 +408,32 @@ class ClientListView(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['search_query'] = self.request.GET.get('search', '')
-        context['total_clients'] = Client.objects.count()
 
-        # Статистика: клиенты участвующие в рассылках
-        context['active_clients'] = Client.objects.filter(
-            mailings__isnull=False
-        ).distinct().count()
+        # Статистика
+        if self.request.user.has_perm('mailings.can_view_all_clients'):
+            context['total_clients'] = Client.objects.count()
+            context['active_clients'] = Client.objects.filter(
+                mailings__isnull=False
+            ).distinct().count()
+        else:
+            user_clients = Client.objects.filter(owner=self.request.user)
+            context['total_clients'] = user_clients.count()
+            context['active_clients'] = user_clients.filter(
+                mailings__isnull=False
+            ).distinct().count()
 
+        context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_clients')
         return context
 
 
-class ClientCreateView(CreateView):
+class ClientCreateView(UserAccessMixin, CreateView):
     """Создание нового клиента"""
     model = Client
     template_name = 'mailings/clients/create.html'
     fields = ['email', 'full_name', 'comment']
-    success_url = reverse_lazy('mailings:clients')
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:client_list')
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -315,6 +454,10 @@ class ClientCreateView(CreateView):
         return form
 
     def form_valid(self, form):
+        # Устанавливаем владельца
+        client = form.save(commit=False)
+        client.owner = self.request.user
+
         # Проверка уникальности email
         email = form.cleaned_data.get('email')
         if Client.objects.filter(email=email).exists():
@@ -326,14 +469,21 @@ class ClientCreateView(CreateView):
         return response
 
 
-class ClientUpdateView(UpdateView):
+class ClientUpdateView(UserAccessMixin, UpdateView):
     """Редактирование клиента"""
     model = Client
     template_name = 'mailings/clients/update.html'
     fields = ['email', 'full_name', 'comment']
 
     def get_success_url(self):
-        return reverse_lazy('mailings:clients')
+        return reverse_lazy('mailings:client_list')
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_clients') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для редактирования этого клиента")
+        return obj
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -362,11 +512,18 @@ class ClientUpdateView(UpdateView):
         return response
 
 
-class ClientDeleteView(DeleteView):
+class ClientDeleteView(UserAccessMixin, DeleteView):
     """Удаление клиента"""
     model = Client
     template_name = 'mailings/clients/delete.html'
-    success_url = reverse_lazy('mailings:clients')
+    success_url = reverse_lazy('mailings:client_list')
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_clients') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для удаления этого клиента")
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -381,25 +538,263 @@ class ClientDeleteView(DeleteView):
         return super().form_valid(form)
 
 
-class ClientDetailView(DetailView):
+class ClientDetailView(UserAccessMixin, DetailView):
     """Детальный просмотр клиента"""
     model = Client
     template_name = 'mailings/clients/detail.html'
     context_object_name = 'client'
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_clients') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для просмотра этого клиента")
+        return obj
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         client = self.object
 
         # Получаем связанные рассылки
-        context['mailings'] = client.mailings.all().select_related('message')
+        context['mailings'] = client.mailings.all().select_related('message', 'owner')
         context['total_mailings'] = client.mailings.count()
 
         # Статистика
         now = timezone.now()
         context['active_mailings'] = client.mailings.filter(
             start_time__lte=now,
-            end_time__gte=now
+            end_time__gte=now,
+            is_active=True
+        ).count()
+
+        # Проверяем, может ли пользователь редактировать/удалять
+        context['can_edit'] = (
+                self.request.user.has_perm('mailings.can_view_all_clients') or
+                client.owner == self.request.user
+        )
+        context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_clients')
+
+        return context
+
+
+# ============ РАБОТА С СООБЩЕНИЯМИ ============
+
+class MessageListView(UserAccessMixin, ListView):
+    """Список всех сообщений"""
+    model = Message
+    template_name = 'mailings/messages/list.html'
+    context_object_name = 'object_list'
+    paginate_by = 20
+
+    def get_queryset(self):
+        # Для менеджеров показываем все сообщения
+        if self.request.user.has_perm('mailings.can_view_all_messages'):
+            queryset = Message.objects.all()
+        else:
+            # Для обычных пользователей показываем только их сообщения
+            print(f'Только свои для {self.request.user}')
+            queryset = Message.objects.filter(owner=self.request.user)
+    
+        return queryset.annotate(
+            mailing_count=Count('mailings')
+        ).order_by('-id')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_messages')
+        return context
+
+class MessageCreateView(UserAccessMixin, CreateView):
+    """Создание нового сообщения"""
+    model = Message
+    template_name = 'mailings/messages/create.html'
+    fields = ['subject', 'body']
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:message_list')
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Настраиваем виджеты
+        form.fields['subject'].widget.attrs.update({
+            'class': 'form-control',
+            'placeholder': 'Введите тему письма'
+        })
+        form.fields['body'].widget.attrs.update({
+            'class': 'form-control',
+            'rows': 8,
+            'placeholder': 'Введите текст письма'
+        })
+        return form
+
+    def form_valid(self, form):
+        # Устанавливаем владельца
+        message = form.save(commit=False)
+        message.owner = self.request.user
+
+        response = super().form_valid(form)
+        django_messages.success(self.request, 'Сообщение успешно создано!')
+        return response
+
+class MessageUpdateView(UserAccessMixin, UpdateView):
+    """Редактирование сообщения"""
+    model = Message
+    template_name = 'mailings/messages/create.html'
+    fields = ['subject', 'body']
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:message_list')
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_messages') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для редактирования этого сообщения")
+        return obj
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Настраиваем виджеты
+        form.fields['subject'].widget.attrs.update({
+            'class': 'form-control'
+        })
+        form.fields['body'].widget.attrs.update({
+            'class': 'form-control',
+            'rows': 8
+        })
+        return form
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        django_messages.success(self.request, 'Сообщение успешно обновлено!')
+        return response
+
+class MessageDeleteView(UserAccessMixin, DeleteView):
+    """Удаление сообщения"""
+    model = Message
+    template_name = 'mailings/messages/delete.html'
+    success_url = reverse_lazy('mailings:message_list')
+
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset)
+        # Проверяем права доступа
+        if not self.request.user.has_perm('mailings.can_view_all_messages') and obj.owner != self.request.user:
+            raise PermissionDenied("У вас нет прав для удаления этого сообщения")
+        return obj
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Добавляем информацию о связанных рассылках
+        context['mailings_count'] = self.object.mailings.count()
+        return context
+
+    def form_valid(self, form):
+        django_messages.success(self.request, 'Сообщение успешно удалено!')
+        return super().form_valid(form)
+
+
+# ============ РАБОТА ДЛЯ МЕНЕДЖЕРОВ ============
+
+class UserListView(ManagerRequiredMixin, UserAccessMixin, ListView):
+    """Список пользователей (только для менеджеров)"""
+    model = User
+    template_name = 'mailings/managers/user_list.html'
+    context_object_name = 'users'
+    paginate_by = 20
+
+    def get_queryset(self):
+        return User.objects.all().select_related('profile').order_by('-date_joined')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['total_users'] = User.objects.count()
+        context['blocked_users'] = User.objects.filter(profile__blocked=True).count()
+        context['unconfirmed_users'] = User.objects.filter(profile__email_confirmed=False).count()
+        return context
+
+
+class UserBlockView(ManagerRequiredMixin, UserAccessMixin, UpdateView):
+    """Блокировка пользователя"""
+    model = User
+    template_name = 'mailings/managers/user_block.html'
+    fields = []
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:user_list')
+
+    def form_valid(self, form):
+        user = self.object
+        user.profile.blocked = not user.profile.blocked
+        user.profile.save()
+
+        action = 'заблокирован' if user.profile.blocked else 'разблокирован'
+        django_messages.success(self.request, f'Пользователь {user.username} {action}.')
+        return redirect(self.get_success_url())
+
+
+class MailingDisableView(ManagerRequiredMixin, UserAccessMixin, UpdateView):
+    """Отключение рассылки менеджером"""
+    model = Mailing
+    template_name = 'mailings/managers/mailing_disable.html'
+    fields = []
+
+    def get_success_url(self):
+        return reverse_lazy('mailings:mailings')
+
+    def form_valid(self, form):
+        mailing = self.object
+        mailing.is_active = not mailing.is_active
+        mailing.save()
+
+        action = 'отключена' if not mailing.is_active else 'включена'
+        django_messages.success(self.request, f'Рассылка #{mailing.id} {action}.')
+        return redirect(self.get_success_url())
+
+
+class MailingToggleBlockView(ManagerRequiredMixin, UpdateView):
+    permission_required = 'mailing.can_block_mailings'
+
+    def post(self, request, pk):
+        mailing = get_object_or_404(Mailing, pk=pk)
+        mailing.is_blocked = not mailing.is_blocked
+        mailing.save()
+        action = "заблокирована" if mailing.is_blocked else "разблокирована"
+        django_messages.success(request, f'Рассылка #{pk} успешно {action}.')
+        return redirect('mailings:mailings')
+
+
+# ============ ОБЩИЕ ПРЕДСТАВЛЕНИЯ ============
+
+class ProfileView(UserAccessMixin, TemplateView):
+    """Профиль пользователя"""
+    template_name = 'mailings/profile.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+
+        context['user'] = user
+        if hasattr(user, 'profile'):
+            context['profile'] = user.profile
+
+        # Статистика пользователя
+        context['user_mailings'] = Mailing.objects.filter(owner=user).count()
+        context['user_clients'] = Client.objects.filter(owner=user).count()
+        context['user_messages'] = Message.objects.filter(owner=user).count()
+
+        # Активные рассылки
+        now = timezone.now()
+        context['active_user_mailings'] = Mailing.objects.filter(
+            owner=user,
+            start_time__lte=now,
+            end_time__gte=now,
+            is_active=True
         ).count()
 
         return context
+
+
+
+class ContactView(TemplateView):
+    """Страница контактов"""
+    template_name = 'mailings/contact.html'
