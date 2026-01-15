@@ -1,3 +1,4 @@
+<!-- mailings/templates/mailings/mailings/list.html -->
 {% extends 'mailings/base.html' %}
 {% load static %}
 
@@ -10,7 +11,18 @@
         <a href="{% url 'mailings:mailing_create' %}" class="btn btn-success btn-sm">Создать рассылку</a>
     </div>
     <div class="card-body">
-        {% if mailings %}
+        {% if messages %}
+        <div class="mb-3">
+            {% for message in messages %}
+            <div class="alert alert-{{ message.tags }} alert-dismissible fade show">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if mailing_list %}
         <div class="table-responsive">
             <table class="table table-hover">
                 <thead>
@@ -24,23 +36,35 @@
                         <th>Владелец</th>
                         {% endif %}
                         <th>Получатели</th>
+                        <th>Статистика отправки</th>
                         <th>Действия</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for mailing in mailings %}
+                    {% for mailing in mailing_list %}
                     <tr>
                         <td>{{ mailing.id }}</td>
-                        <td>{{ mailing.message.subject|truncatechars:30 }}</td>
+                        <td>
+                            {% if mailing.message %}
+                                {{ mailing.message.subject|truncatechars:30 }}
+                            {% else %}
+                                <span class="text-muted">Без темы</span>
+                            {% endif %}
+                        </td>
                         <td>{{ mailing.start_time|date:"d.m.Y H:i" }}</td>
                         <td>{{ mailing.end_time|date:"d.m.Y H:i" }}</td>
                         <td>
-                            <span class="badge 
-                                {% if mailing.status == 'Создана' %}bg-secondary
-                                {% elif mailing.status == 'Запущена' %}bg-success
-                                {% else %}bg-dark{% endif %}">
-                                {{ mailing.status }}
-                            </span>
+                            {% if mailing.is_blocked %}
+                                <span class="badge bg-danger">Заблокирована</span>
+                            {% else %}
+                                {% if mailing.status == 'Создана' %}
+                                    <span class="badge bg-secondary">Создана</span>
+                                {% elif mailing.status == 'Запущена' %}
+                                    <span class="badge bg-success">Запущена</span>
+                                {% else %}
+                                    <span class="badge bg-dark">Завершена</span>
+                                {% endif %}
+                            {% endif %}
                         </td>
 
                         <!-- Ячейка с именем владельца -->
@@ -55,6 +79,37 @@
                         {% endif %}
 
                         <td>{{ mailing.recipients.count }}</td>
+
+                        <!-- Статистика отправки -->
+                        <td>
+                            {% with total=mailing.attempts.count success=mailing.successful_attempts_count failed=mailing.failed_attempts_count %}
+                            {% if total > 0 %}
+                                <div class="progress" style="height: 20px;">
+                                    {% if success > 0 %}
+                                    <div class="progress-bar bg-success"
+                                         style="width: {% widthratio success total 100 %}%"
+                                         title="Успешно: {{ success }}">
+                                        {{ success }}
+                                    </div>
+                                    {% endif %}
+                                    {% if failed > 0 %}
+                                    <div class="progress-bar bg-danger"
+                                         style="width: {% widthratio failed total 100 %}%"
+                                         title="Ошибок: {{ failed }}">
+                                        {{ failed }}
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                <small class="text-muted">
+                                    {{ success }}/{{ total }} ({{ mailing.success_rate|floatformat:1 }}%)
+                                </small>
+                            {% else %}
+                                <span class="text-muted">Нет отправок</span>
+                            {% endif %}
+                            {% endwith %}
+                        </td>
+
+                        <!-- Действия -->
                         <td>
                             <div class="btn-group btn-group-sm">
                                 {% if perms.mailings.can_block_mailings %}
@@ -65,9 +120,28 @@
                                     </button>
                                 </form>
                                 {% endif %}
-                                <a href="{% url 'mailings:mailing_detail' mailing.id %}" class="btn btn-outline-primary">Подробнее</a>
-                                <a href="{% url 'mailings:mailing_update' mailing.id %}" class="btn btn-outline-primary">Изменить</a>
-                                <a href="{% url 'mailings:mailing_delete' mailing.id %}" class="btn btn-outline-danger">Удалить</a>
+                                <a href="{% url 'mailings:mailing_detail' mailing.id %}" class="btn btn-outline-primary" title="Просмотр">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                <a href="{% url 'mailings:mailing_update' mailing.id %}" class="btn btn-outline-secondary" title="Редактировать">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+
+                                <!-- Кнопка запуска рассылки -->
+                                {% if mailing.owner == request.user and mailing.status == 'Запущена' and not mailing.is_blocked %}
+                                <form method="post" action="{% url 'mailings:mailing_start' mailing.id %}"
+                                      class="d-inline"
+                                      onsubmit="return confirm('Запустить имитацию рассылки?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-success" title="Запустить рассылку">
+                                        <i class="bi bi-play-fill"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+
+                                <a href="{% url 'mailings:mailing_delete' mailing.id %}" class="btn btn-outline-danger" title="Удалить">
+                                    <i class="bi bi-trash"></i>
+                                </a>
                             </div>
                         </td>
                     </tr>
@@ -77,47 +151,47 @@
         </div>
 
         <!-- Пагинация для рассылок -->
-{% if is_paginated %}
-<nav aria-label="Навигация по страницам">
-    <ul class="pagination justify-content-center">
-        {% if page_obj.has_previous %}
-        <li class="page-item">
-            <a class="page-link" href="?page=1{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
-                <i class="bi bi-chevron-double-left"></i>
-            </a>
-        </li>
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
-                Назад
-            </a>
-        </li>
+        {% if is_paginated %}
+        <nav aria-label="Навигация по страницам">
+            <ul class="pagination justify-content-center">
+                {% if page_obj.has_previous %}
+                <li class="page-item">
+                    <a class="page-link" href="?page=1{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        <i class="bi bi-chevron-double-left"></i>
+                    </a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        Назад
+                    </a>
+                </li>
+                {% endif %}
+
+                <li class="page-item disabled">
+                    <span class="page-link">
+                        Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+                    </span>
+                </li>
+
+                {% if page_obj.has_next %}
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        Вперед
+                    </a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        <i class="bi bi-chevron-double-right"></i>
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+
+        <div class="text-center text-muted">
+            Всего рассылок: {{ page_obj.paginator.count }}
+        </div>
         {% endif %}
-
-        <li class="page-item disabled">
-            <span class="page-link">
-                Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
-            </span>
-        </li>
-
-        {% if page_obj.has_next %}
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
-                Вперед
-            </a>
-        </li>
-        <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
-                <i class="bi bi-chevron-double-right"></i>
-            </a>
-        </li>
-        {% endif %}
-    </ul>
-</nav>
-
-<div class="text-center text-muted">
-    Всего рассылок: {{ page_obj.paginator.count }}
-</div>
-{% endif %}
 
         {% else %}
         <div class="alert alert-info">
@@ -127,4 +201,46 @@
     </div>
 </div>
 
+<!-- Легенда статусов -->
+<div class="card mt-3">
+    <div class="card-header">
+        <h6 class="mb-0"><i class="bi bi-info-circle"></i> Легенда</h6>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-3">
+                <span class="badge bg-secondary">Создана</span> - еще не началась
+            </div>
+            <div class="col-md-3">
+                <span class="badge bg-success">Запущена</span> - активна сейчас
+            </div>
+            <div class="col-md-3">
+                <span class="badge bg-dark">Завершена</span> - время истекло
+            </div>
+            <div class="col-md-3">
+                <span class="badge bg-danger">Заблокирована</span> - отключена менеджером
+            </div>
+        </div>
+        <div class="row mt-2">
+            <div class="col-md-4">
+                <button class="btn btn-success btn-sm">
+                    <i class="bi bi-play-fill"></i>
+                </button>
+                - Запустить рассылку
+            </div>
+            <div class="col-md-4">
+                <button class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-eye"></i>
+                </button>
+                - Просмотр
+            </div>
+            <div class="col-md-4">
+                <button class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-pencil"></i>
+                </button>
+                - Редактировать
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}

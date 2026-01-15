@@ -1,15 +1,15 @@
 from django.urls import path
 from .views import (
-    IndexView, ProfileView, ContactView,
+    IndexView, ContactView, ProfileView,
     # Работа с рассылками
-    MailingListView, MailingCreateView, MailingUpdateView, MailingDeleteView, MailingDetailView,
+    MailingListView, MailingCreateView, MailingUpdateView, MailingDeleteView, MailingDetailView, MailingStartView,
     # Работа с сообщениями
     MessageListView, MessageCreateView, MessageUpdateView, MessageDeleteView,
     # Работа с клиентами
     ClientListView, ClientCreateView, ClientUpdateView, ClientDeleteView, ClientDetailView,
 
     # Для менеджеров
-    UserListView, UserBlockView, MailingDisableView, MailingToggleBlockView
+    UserListView, UserBlockView, MailingDisableView, MailingToggleBlockView, MailingAttemptListView
 )
 app_name = 'mailings'
 
@@ -47,4 +47,7 @@ urlpatterns = [
     path('mailings/<int:pk>/disable/', MailingDisableView.as_view(), name='mailing_disable'),
 
     path('mailings/<int:pk>/toggle-block/', MailingToggleBlockView.as_view(), name='mailing_toggle_block'),
+
+    path('attempts/', MailingAttemptListView.as_view(), name='attempts'),
+    path('mailings/<int:pk>/start/',MailingStartView.as_view(), name='mailing_start'),
 ]

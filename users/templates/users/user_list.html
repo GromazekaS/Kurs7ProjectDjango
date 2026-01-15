@@ -1,0 +1,238 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Управление пользователями{% endblock %}
+
+{% block content %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Управление пользователями</h5>
+        <div class="d-flex gap-2">
+            <a href="{% url 'mailings:mailings' %}" class="btn btn-outline-secondary btn-sm">К рассылкам</a>
+        </div>
+    </div>
+    <div class="card-body">
+        <!-- Статистика -->
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="card border-primary">
+                    <div class="card-body text-center">
+                        <h4 class="card-title">{{ total_users }}</h4>
+                        <p class="card-text">Всего пользователей</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card border-warning">
+                    <div class="card-body text-center">
+                        <h4 class="card-title">{{ blocked_users }}</h4>
+                        <p class="card-text">Заблокировано</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card border-info">
+                    <div class="card-body text-center">
+                        <h4 class="card-title">{{ unconfirmed_users }}</h4>
+                        <p class="card-text">Не подтвердили email</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Фильтры -->
+        <div class="row mb-3">
+            <div class="col-md-12">
+                <div class="btn-group" role="group">
+                    <a href="?status=all" 
+                       class="btn btn-outline-primary {% if not request.GET.status or request.GET.status == 'all' %}active{% endif %}">
+                        Все
+                    </a>
+                    <a href="?status=active" 
+                       class="btn btn-outline-success {% if request.GET.status == 'active' %}active{% endif %}">
+                        Активные
+                    </a>
+                    <a href="?status=blocked" 
+                       class="btn btn-outline-warning {% if request.GET.status == 'blocked' %}active{% endif %}">
+                        Заблокированные
+                    </a>
+                    <a href="?status=unconfirmed" 
+                       class="btn btn-outline-info {% if request.GET.status == 'unconfirmed' %}active{% endif %}">
+                        Неподтвержденные
+                    </a>
+                    <a href="?status=staff" 
+                       class="btn btn-outline-dark {% if request.GET.status == 'staff' %}active{% endif %}">
+                        Персонал
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        {% if users %}
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Имя пользователя</th>
+                        <th>Email</th>
+                        <th>Дата регистрации</th>
+                        <th>Телефон</th>
+                        <th>Статус</th>
+                        <th>Роли</th>
+                        <th>Статистика</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for user in users %}
+                    <tr class="{% if user.blocked %}table-warning{% elif not user.email_confirmed %}table-info{% endif %}">
+                        <td>{{ user.id }}</td>
+                        <td>
+                            <strong>{{ user.username }}</strong>
+                            {% if user.get_full_name %}
+                                <br><small class="text-muted">{{ user.get_full_name }}</small>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ user.email }}
+                            {% if not user.email_confirmed %}
+                                <span class="badge bg-info">Не подтвержден</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ user.date_joined|date:"d.m.Y H:i" }}</td>
+                        <td>
+                            {% if user.phone_number %}
+                                {{ user.phone_number }}
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.blocked %}
+                                <span class="badge bg-warning">Заблокирован</span>
+                            {% elif not user.is_active %}
+                                <span class="badge bg-secondary">Не активен</span>
+                            {% else %}
+                                <span class="badge bg-success">Активен</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.is_superuser %}
+                                <span class="badge bg-danger">Админ</span>
+                            {% endif %}
+                            {% if user.is_staff %}
+                                <span class="badge bg-dark">Персонал</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <small>
+                                Клиентов: {{ user.clients.count }}<br>
+                                Рассылок: {{ user.mailings.count }}<br>
+                                Сообщений: {{ user.messages.count }}
+                            </small>
+                        </td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <!-- Кнопка блокировки/разблокировки -->
+                                <form method="post" 
+                                      action="{% url 'mailings:user_block' user.id %}" 
+                                      style="display: inline;"
+                                      onsubmit="return confirm('{% if user.blocked %}Разблокировать{% else %}Заблокировать{% endif %} пользователя {{ user.username }}?');">
+                                    {% csrf_token %}
+                                    <button type="submit" 
+                                            class="btn {% if user.blocked %}btn-success{% else %}btn-warning{% endif %}">
+                                        {% if user.blocked %}Разблокировать{% else %}Заблокировать{% endif %}
+                                    </button>
+                                </form>
+                                
+                                <!-- Ссылка на детали пользователя (если есть такой URL) -->
+                                {% if perms.users.view_user %}
+                                <a href="#" 
+                                   class="btn btn-outline-primary"
+                                   title="Просмотр профиля">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                {% endif %}
+                                
+                                <!-- Ссылка на рассылки пользователя -->
+                                <a href="{% url 'mailings:mailings' %}?owner={{ user.id }}"
+                                   class="btn btn-outline-secondary"
+                                   title="Рассылки пользователя">
+                                    <i class="bi bi-envelope"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Пагинация -->
+        {% if is_paginated %}
+        <nav aria-label="Навигация по страницам">
+            <ul class="pagination justify-content-center">
+                {% if page_obj.has_previous %}
+                <li class="page-item">
+                    <a class="page-link" href="?page=1{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        <i class="bi bi-chevron-double-left"></i>
+                    </a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        Назад
+                    </a>
+                </li>
+                {% endif %}
+
+                <li class="page-item disabled">
+                    <span class="page-link">
+                        Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+                    </span>
+                </li>
+
+                {% if page_obj.has_next %}
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        Вперед
+                    </a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                        <i class="bi bi-chevron-double-right"></i>
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+
+        <div class="text-center text-muted">
+            Всего пользователей: {{ page_obj.paginator.count }}
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="alert alert-info">
+            <p class="mb-0">Нет пользователей для отображения.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Дополнительная информация -->
+<div class="card">
+    <div class="card-header">
+        <h6 class="mb-0">Примечания:</h6>
+    </div>
+    <div class="card-body">
+        <ul class="mb-0">
+            <li><span class="badge bg-warning">Желтый фон</span> — заблокированный пользователь</li>
+            <li><span class="badge bg-info">Голубой фон</span> — email не подтвержден</li>
+            <li><span class="badge bg-danger">Админ</span> — суперпользователь (полный доступ)</li>
+            <li><span class="badge bg-dark">Персонал</span> — доступ к административной панели</li>
+        </ul>
+    </div>
+</div>
+
+{% endblock %}

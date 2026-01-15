@@ -1,14 +1,19 @@
 from django.shortcuts import render, get_object_or_404, redirect
-from django.views.generic import TemplateView, ListView, CreateView, UpdateView, DeleteView, DetailView
+from django.views.generic import TemplateView, ListView, CreateView, UpdateView, DeleteView, DetailView, View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.db.models import Count, Q
 from django.contrib import messages as django_messages
-from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
-from .models import Client, Message, Mailing
+from .models import Client, Message, Mailing, MailingAttempt
 from .mixins import OwnerRequiredMixin, ManagerRequiredMixin, UserAccessMixin
+import threading
+from .services.mail_simulator import MailSimulator
+from users.models import CustomUser
+from django.views.decorators.http import require_POST
+from django.utils.decorators import method_decorator
+
 
 
 class IndexView(TemplateView):
@@ -24,11 +29,11 @@ class IndexView(TemplateView):
             context['total_mailings'] = Mailing.objects.count()
             context['total_clients'] = Client.objects.count()
             context['total_messages'] = Message.objects.count()
-            context['total_users'] = User.objects.count()
+            context['total_users'] = CustomUser.objects.count()
             context['active_mailings'] = Mailing.objects.filter(
                 start_time__lte=now,
                 end_time__gte=now,
-                is_active=True
+                is_blocked=False
             ).count()
 
             # Уникальные получатели
@@ -37,8 +42,8 @@ class IndexView(TemplateView):
             ).distinct().count()
             return context
 
-        # Проверяем, заблокирован ли пользователь
-        if hasattr(self.request.user, 'profile') and self.request.user.profile.blocked:
+        # Проверяем, заблокирован ли пользователь (прямое поле в CustomUser)
+        if self.request.user.is_authenticated and self.request.user.blocked:
             context['user_blocked'] = True
             return context
 
@@ -47,25 +52,26 @@ class IndexView(TemplateView):
             context['total_mailings'] = Mailing.objects.count()
             context['total_clients'] = Client.objects.count()
             context['total_messages'] = Message.objects.count()
-            context['total_users'] = User.objects.count()
+            context['total_users'] = CustomUser.objects.count()
             context['active_mailings'] = Mailing.objects.filter(
                 start_time__lte=now,
                 end_time__gte=now,
-                is_active=True
+                is_blocked=False
             ).count()
             context['unique_recipients'] = Client.objects.filter(
                 mailings__isnull=False
             ).distinct().count()
 
             # Дополнительная статистика для менеджеров
-            context['blocked_users'] = User.objects.filter(
-                profile__blocked=True
+            # Используем прямые поля CustomUser вместо profile
+            context['blocked_users'] = CustomUser.objects.filter(
+                blocked=True
             ).count()
             context['disabled_mailings'] = Mailing.objects.filter(
-                is_active=False
+                is_blocked=True
             ).count()
-            context['unconfirmed_users'] = User.objects.filter(
-                profile__email_confirmed=False
+            context['unconfirmed_users'] = CustomUser.objects.filter(
+                email_confirmed=False
             ).count()
         else:
             # Для обычных пользователей показываем только их статистику
@@ -76,32 +82,30 @@ class IndexView(TemplateView):
             context['total_mailings'] = user_mailings.count()
             context['total_clients'] = user_clients.count()
             context['total_messages'] = user_messages.count()
-            context['total_users'] = User.objects.count()
+            context['total_users'] = CustomUser.objects.count()
 
             context['active_mailings'] = user_mailings.filter(
                 start_time__lte=now,
                 end_time__gte=now,
-                is_active=True
+                is_blocked=False
             ).count()
 
-            # Уникальные получатели пользователя
-            unique_client_ids = set()
-            for mailing in user_mailings:
-                for client in mailing.recipients.all():
-                    unique_client_ids.add(client.id)
-            context['unique_recipients'] = len(unique_client_ids)
+            # Уникальные получатели пользователя (более эффективный запрос)
+            context['unique_recipients'] = Client.objects.filter(
+                mailings__in=user_mailings
+            ).distinct().count()
 
             # Статистика по статусам для пользователя
             context['created_mailings'] = user_mailings.filter(
                 start_time__gt=now,
-                is_active=True
+                is_blocked=False
             ).count()
             context['completed_mailings'] = user_mailings.filter(
                 end_time__lt=now,
-                is_active=True
+                is_blocked=False
             ).count()
             context['disabled_mailings'] = user_mailings.filter(
-                is_active=False
+                is_blocked=True
             ).count()
 
         return context
@@ -113,7 +117,7 @@ class MailingListView(UserAccessMixin, ListView):
     """Список рассылок"""
     model = Mailing
     template_name = 'mailings/mailings/list.html'
-    context_object_name = 'mailings'
+    context_object_name = 'mailing_list'
     paginate_by = 20
 
     def get_queryset(self):
@@ -135,13 +139,13 @@ class MailingListView(UserAccessMixin, ListView):
 
         if status:
             if status == 'created':
-                queryset = queryset.filter(start_time__gt=now, is_active=True)
+                queryset = queryset.filter(start_time__gt=now, is_blocked=False)
             elif status == 'active':
-                queryset = queryset.filter(start_time__lte=now, end_time__gte=now, is_active=True)
+                queryset = queryset.filter(start_time__lte=now, end_time__gte=now, is_blocked=False)
             elif status == 'completed':
-                queryset = queryset.filter(end_time__lt=now, is_active=True)
+                queryset = queryset.filter(end_time__lt=now, is_blocked=False)
             elif status == 'disabled':
-                queryset = queryset.filter(is_active=False)
+                queryset = queryset.filter(is_blocked=True)
 
         return queryset.order_by('-start_time')
 
@@ -158,19 +162,19 @@ class MailingListView(UserAccessMixin, ListView):
         context['total_mailings'] = mailings.count()
         context['created_mailings'] = mailings.filter(
             start_time__gt=now,
-            is_active=True
+            is_blocked=False
         ).count()
         context['active_mailings'] = mailings.filter(
             start_time__lte=now,
             end_time__gte=now,
-            is_active=True
+            is_blocked=False
         ).count()
         context['completed_mailings'] = mailings.filter(
             end_time__lt=now,
-            is_active=True
+            is_blocked=False
         ).count()
         context['disabled_mailings'] = mailings.filter(
-            is_active=False
+            is_blocked=True
         ).count()
 
         context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_mailings')
@@ -344,6 +348,70 @@ class MailingDeleteView(UserAccessMixin, DeleteView):
         django_messages.success(self.request, 'Рассылка успешно удалена!')
         return super().form_valid(form)
 
+# class MailingDetailView(LoginRequiredMixin, DetailView):
+#     """Детальное представление рассылки с её попытками"""
+#     model = Mailing
+#     template_name = 'mailings/mailings/detail.html'
+#     context_object_name = 'mailing'
+#
+#     def get_queryset(self):
+#         """Только рассылки текущего пользователя"""
+#         return Mailing.objects.filter(owner=self.request.user)
+#
+#     def get_context_data(self, **kwargs):
+#         """Добавляем попытки отправки для этой рассылки"""
+#         context = super().get_context_data(**kwargs)
+#         mailing = self.object
+#
+#         # Обновляем статус рассылки при каждом просмотре
+#         mailing.update_status()
+#
+#         # Получаем все попытки для этой рассылки
+#         attempts = mailing.attempts.select_related('client').order_by('-attempt_time')
+#
+#         # Группируем ошибки по типам для анализа
+#         error_stats = attempts.filter(
+#             status=MailingAttempt.STATUS_FAILED
+#         ).values('error_type').annotate(
+#             count=Count('id')
+#         ).order_by('-count')
+#
+#         context.update({
+#             'attempts': attempts,
+#             'error_stats': error_stats,
+#             'clients_count': mailing.clients.count(),
+#             'is_active': mailing.is_active,
+#         })
+#
+#         return context
+#
+#     def post(self, request, *args, **kwargs):
+#         """Обработка запуска рассылки из детального представления"""
+#         mailing = self.get_object()
+#
+#         # Проверяем, активна ли рассылка
+#         if not mailing.is_active:
+#             from django.contrib import messages
+#             messages.error(request, 'Рассылка не активна. Невозможно запустить.')
+#             return self.get(request, *args, **kwargs)
+#
+#         # Запускаем имитацию рассылки в отдельном потоке
+#         thread = threading.Thread(
+#             target=MailSimulator.simulate_mailing,
+#             args=(mailing.id, request.user.id),
+#             daemon=True
+#         )
+#         thread.start()
+#
+#         # Сообщение пользователю
+#         from django.contrib import messages
+#         messages.info(
+#             request,
+#             f'Рассылка "{mailing.name}" запущена. '
+#             f'Статистика обновится через несколько секунд.'
+#         )
+#
+#         return self.get(request, *args, **kwargs)
 
 class MailingDetailView(UserAccessMixin, DetailView):
     """Детальный просмотр рассылки"""
@@ -583,7 +651,7 @@ class MessageListView(UserAccessMixin, ListView):
     """Список всех сообщений"""
     model = Message
     template_name = 'mailings/messages/list.html'
-    context_object_name = 'object_list'
+    context_object_name = 'message_list'
     paginate_by = 20
 
     def get_queryset(self):
@@ -592,9 +660,8 @@ class MessageListView(UserAccessMixin, ListView):
             queryset = Message.objects.all()
         else:
             # Для обычных пользователей показываем только их сообщения
-            print(f'Только свои для {self.request.user}')
             queryset = Message.objects.filter(owner=self.request.user)
-    
+
         return queryset.annotate(
             mailing_count=Count('mailings')
         ).order_by('-id')
@@ -603,6 +670,7 @@ class MessageListView(UserAccessMixin, ListView):
         context = super().get_context_data(**kwargs)
         context['is_manager'] = self.request.user.has_perm('mailings.can_view_all_messages')
         return context
+
 
 class MessageCreateView(UserAccessMixin, CreateView):
     """Создание нового сообщения"""
@@ -635,6 +703,7 @@ class MessageCreateView(UserAccessMixin, CreateView):
         response = super().form_valid(form)
         django_messages.success(self.request, 'Сообщение успешно создано!')
         return response
+
 
 class MessageUpdateView(UserAccessMixin, UpdateView):
     """Редактирование сообщения"""
@@ -669,6 +738,7 @@ class MessageUpdateView(UserAccessMixin, UpdateView):
         django_messages.success(self.request, 'Сообщение успешно обновлено!')
         return response
 
+
 class MessageDeleteView(UserAccessMixin, DeleteView):
     """Удаление сообщения"""
     model = Message
@@ -695,27 +765,31 @@ class MessageDeleteView(UserAccessMixin, DeleteView):
 
 # ============ РАБОТА ДЛЯ МЕНЕДЖЕРОВ ============
 
-class UserListView(ManagerRequiredMixin, UserAccessMixin, ListView):
-    """Список пользователей (только для менеджеров)"""
-    model = User
-    template_name = 'mailings/managers/user_list.html'
+class UserListView(LoginRequiredMixin, ManagerRequiredMixin, ListView):
+    """Список пользователей для менеджеров"""
+    model = CustomUser
+    template_name = 'users/user_list.html'
     context_object_name = 'users'
-    paginate_by = 20
+    permission_required = 'mailings.can_view_all_mailings'
 
     def get_queryset(self):
-        return User.objects.all().select_related('profile').order_by('-date_joined')
+        # Все пользователи, кроме суперпользователя (опционально)
+        queryset = CustomUser.objects.all().exclude(is_superuser=True)
+        return queryset.order_by('-date_joined')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['total_users'] = User.objects.count()
-        context['blocked_users'] = User.objects.filter(profile__blocked=True).count()
-        context['unconfirmed_users'] = User.objects.filter(profile__email_confirmed=False).count()
+        # Статистика
+        context['total_users'] = CustomUser.objects.count()
+        context['blocked_users'] = CustomUser.objects.filter(blocked=True).count()
+        context['unconfirmed_users'] = CustomUser.objects.filter(email_confirmed=False).count()
+        context['staff_users'] = CustomUser.objects.filter(is_staff=True).count()
         return context
 
 
 class UserBlockView(ManagerRequiredMixin, UserAccessMixin, UpdateView):
     """Блокировка пользователя"""
-    model = User
+    model = CustomUser
     template_name = 'mailings/managers/user_block.html'
     fields = []
 
@@ -751,9 +825,8 @@ class MailingDisableView(ManagerRequiredMixin, UserAccessMixin, UpdateView):
         return redirect(self.get_success_url())
 
 
-class MailingToggleBlockView(ManagerRequiredMixin, UpdateView):
+class MailingToggleBlockView(ManagerRequiredMixin, View):
     permission_required = 'mailing.can_block_mailings'
-
     def post(self, request, pk):
         mailing = get_object_or_404(Mailing, pk=pk)
         mailing.is_blocked = not mailing.is_blocked
@@ -761,8 +834,6 @@ class MailingToggleBlockView(ManagerRequiredMixin, UpdateView):
         action = "заблокирована" if mailing.is_blocked else "разблокирована"
         django_messages.success(request, f'Рассылка #{pk} успешно {action}.')
         return redirect('mailings:mailings')
-
-
 # ============ ОБЩИЕ ПРЕДСТАВЛЕНИЯ ============
 
 class ProfileView(UserAccessMixin, TemplateView):
@@ -794,7 +865,126 @@ class ProfileView(UserAccessMixin, TemplateView):
         return context
 
 
-
 class ContactView(TemplateView):
     """Страница контактов"""
     template_name = 'mailings/contact.html'
+
+class MailingAttemptListView(LoginRequiredMixin, ListView):
+    """Список всех попыток отправки для текущего пользователя"""
+    model = MailingAttempt
+    template_name = 'mailings/attempts/list.html'
+    context_object_name = 'attempts'
+    paginate_by = 20
+
+    def get_queryset(self):
+        """Фильтруем попытки по рассылкам текущего пользователя"""
+        queryset = super().get_queryset()
+
+        # Получаем только попытки по рассылкам текущего пользователя
+        queryset = queryset.filter(
+            mailing__owner=self.request.user
+        ).select_related(
+            'mailing', 'mailing__message', 'client'
+        ).order_by('-attempt_time')
+
+        # Фильтрация по статусу (если передан параметр)
+        status = self.request.GET.get('status')
+        if status in ['success', 'failed']:
+            queryset = queryset.filter(status=status)
+
+        # Фильтрация по рассылке (если передан mailing_id)
+        mailing_id = self.request.GET.get('mailing_id')
+        if mailing_id and mailing_id.isdigit():
+            queryset = queryset.filter(mailing_id=int(mailing_id))
+
+        # Фильтрация по клиенту (если передан client_id)
+        client_id = self.request.GET.get('client_id')
+        if client_id and client_id.isdigit():
+            queryset = queryset.filter(client_id=int(client_id))
+
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        """Добавляем дополнительный контекст"""
+        context = super().get_context_data(**kwargs)
+
+        # Статистика для текущего пользователя
+        attempts_queryset = self.get_queryset()
+
+        # Получаем рассылки пользователя с предзагрузкой сообщений
+        user_mailings = Mailing.objects.filter(
+            owner=self.request.user
+        ).select_related('message').order_by('-id')  # Сортируем по ID вместо name
+
+        context.update({
+            'total_attempts': attempts_queryset.count(),
+            'success_attempts': attempts_queryset.filter(
+                status=MailingAttempt.STATUS_SUCCESS
+            ).count(),
+            'failed_attempts': attempts_queryset.filter(
+                status=MailingAttempt.STATUS_FAILED
+            ).count(),
+            'user_mailings': user_mailings,
+            'user_clients': Client.objects.filter(
+                owner=self.request.user
+            ).order_by('email'),
+            # Параметры фильтрации для сохранения в шаблоне
+            'current_status': self.request.GET.get('status', ''),
+            'current_mailing_id': self.request.GET.get('mailing_id', ''),
+            'current_client_id': self.request.GET.get('client_id', ''),
+        })
+
+        return context
+
+
+class MailingStartView(LoginRequiredMixin, View):
+    """Запуск имитации рассылки"""
+
+    @method_decorator(require_POST)
+    def dispatch(self, *args, **kwargs):
+        return super().dispatch(*args, **kwargs)
+
+    def post(self, request, pk):
+        # Получаем рассылку с проверкой владельца
+        mailing = get_object_or_404(
+            Mailing,
+            pk=pk,
+            owner=request.user  # Только владелец может запустить
+        )
+
+        # Проверяем, активна ли рассылка
+        if not mailing.is_active:
+            django_messages.error(
+                request,
+                'Рассылка не активна. Запуск невозможен.'
+            )
+            return redirect('mailings:mailings')
+
+        # Проверяем, не заблокирована ли рассылка
+        if mailing.is_blocked:
+            django_messages.error(
+                request,
+                'Рассылка заблокирована. Запуск невозможен.'
+            )
+            return redirect('mailings:mailings')
+
+        # Запускаем рассылку в фоновом потоке
+        thread = threading.Thread(
+            target=MailSimulator.simulate_mailing,
+            args=(mailing.id, request.user.id),
+            daemon=True
+        )
+        thread.start()
+
+        # Сообщение пользователю
+        mailing_name = f"#{mailing.id}"
+        if hasattr(mailing, 'message') and mailing.message:
+            mailing_name = f"#{mailing.id} - {mailing.message.subject}"
+
+        django_messages.success(
+            request,
+            f'Рассылка "{mailing_name}" запущена. '
+            f'Статистика обновится через несколько секунд.'
+        )
+
+        return redirect('mailings:mailings')

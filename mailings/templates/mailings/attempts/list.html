@@ -1,0 +1,317 @@
+<!-- mailings/templates/mailings/mailingattempt_list.html -->
+{% extends 'mailings/base.html' %}
+
+{% block title %}Попытки отправки{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="bi bi-clock-history"></i> История попыток отправки</h2>
+        <div>
+            <a href="{% url 'mailings:mailings' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> К рассылкам
+            </a>
+        </div>
+    </div>
+
+    <!-- Статистика -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card border-primary">
+                <div class="card-body text-center">
+                    <h6 class="card-title text-primary">Всего попыток</h6>
+                    <h3 class="text-primary">{{ total_attempts }}</h3>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-success">
+                <div class="card-body text-center">
+                    <h6 class="card-title text-success">Успешно</h6>
+                    <h3 class="text-success">{{ success_attempts }}</h3>
+                    {% if total_attempts > 0 %}
+                    <small class="text-muted">
+                        {{ success_attempts|floatformat:0 }}%
+                    </small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-danger">
+                <div class="card-body text-center">
+                    <h6 class="card-title text-danger">Ошибок</h6>
+                    <h3 class="text-danger">{{ failed_attempts }}</h3>
+                    {% if total_attempts > 0 %}
+                    <small class="text-muted">
+                        {{ failed_attempts|floatformat:0 }}%
+                    </small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-info">
+                <div class="card-body text-center">
+                    <h6 class="card-title text-info">Рассылок</h6>
+                    <h3 class="text-info">{{ user_mailings.count }}</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Фильтры -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <h6 class="mb-0"><i class="bi bi-funnel"></i> Фильтры</h6>
+        </div>
+        <div class="card-body">
+            <form method="get" class="row g-3">
+                <div class="col-md-3">
+                    <label for="status" class="form-label">Статус</label>
+                    <select name="status" id="status" class="form-select">
+                        <option value="">Все статусы</option>
+                        <option value="success" {% if current_status == 'success' %}selected{% endif %}>
+                            Успешно
+                        </option>
+                        <option value="failed" {% if current_status == 'failed' %}selected{% endif %}>
+                            Не успешно
+                        </option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="mailing_id" class="form-label">Рассылка</label>
+                    <select name="mailing_id" id="mailing_id" class="form-select">
+                        <option value="">Все рассылки</option>
+                        {% for mailing in user_mailings %}
+                        <option value="{{ mailing.id }}" 
+                                {% if current_mailing_id == mailing.id|stringformat:"i" %}selected{% endif %}>
+                            #{{ mailing.id }} - 
+                            {% if mailing.subject_text %}
+                                {{ mailing.subject_text|truncatechars:30 }}
+                            {% else %}
+                                Без темы
+                            {% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="client_id" class="form-label">Клиент</label>
+                    <select name="client_id" id="client_id" class="form-select">
+                        <option value="">Все клиенты</option>
+                        {% for client in user_clients %}
+                        <option value="{{ client.id }}" 
+                                {% if current_client_id == client.id|stringformat:"i" %}selected{% endif %}>
+                            {{ client.email|truncatechars:30 }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-filter"></i>
+                    </button>
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <a href="{% url 'mailings:attempts' %}" class="btn btn-outline-secondary w-100">
+                        <i class="bi bi-x-circle"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Таблица попыток -->
+    <div class="card">
+        <div class="card-body">
+            {% if attempts %}
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Дата и время</th>
+                            <th>Рассылка</th>
+                            <th>Клиент</th>
+                            <th>Статус</th>
+                            <th>Тип ошибки</th>
+                            <th>Ответ сервера</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for attempt in attempts %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>
+                                <small class="text-muted">
+                                    {{ attempt.attempt_time|date:"d.m.Y" }}<br>
+                                    {{ attempt.attempt_time|date:"H:i:s" }}
+                                </small>
+                            </td>
+                            <td>
+                                <a href="{% url 'mailings:mailing_detail' attempt.mailing.id %}" 
+                                   class="text-decoration-none">
+                                    {% if attempt.mailing.message %}
+                                        #{{ attempt.mailing.id }} - {{ attempt.mailing.message.subject|truncatechars:30 }}
+                                    {% else %}
+                                        Рассылка #{{ attempt.mailing.id }}
+                                    {% endif %}
+                                </a>
+                                <br>
+                                <small class="text-muted">
+                                    ID: {{ attempt.mailing.id }}
+                                </small>
+                            </td>
+                            <td>
+                                <span class="d-block">{{ attempt.client.full_name|default:"-" }}</span>
+                                <small class="text-muted">
+                                    {{ attempt.client.email }}
+                                </small>
+                            </td>
+                            <td>
+                                {% if attempt.status == 'success' %}
+                                <span class="badge bg-success">
+                                    <i class="bi bi-check-circle"></i> Успешно
+                                </span>
+                                {% else %}
+                                <span class="badge bg-danger">
+                                    <i class="bi bi-x-circle"></i> Ошибка
+                                </span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if attempt.error_type %}
+                                <span class="badge bg-warning text-dark">
+                                    {{ attempt.get_error_type_display }}
+                                </span>
+                                {% else %}
+                                <span class="text-muted">-</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <small class="{% if attempt.status == 'success' %}text-success{% else %}text-danger{% endif %}">
+                                    {{ attempt.server_response|truncatechars:50 }}
+                                </small>
+                                {% if attempt.server_response|length > 50 %}
+                                <a href="#" class="text-decoration-none small"
+                                   data-bs-toggle="popover"
+                                   title="Полный ответ сервера"
+                                   data-bs-content="{{ attempt.server_response }}">
+                                    ...ещё
+                                </a>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Пагинация -->
+            {% if is_paginated %}
+            <nav aria-label="Навигация по страницам">
+                <ul class="pagination justify-content-center">
+                    {% if page_obj.has_previous %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page=1{% if current_status %}&status={{ current_status }}{% endif %}{% if current_mailing_id %}&mailing_id={{ current_mailing_id }}{% endif %}">
+                            Первая
+                        </a>
+                    </li>
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if current_status %}&status={{ current_status }}{% endif %}{% if current_mailing_id %}&mailing_id={{ current_mailing_id }}{% endif %}">
+                            Назад
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <li class="page-item disabled">
+                        <span class="page-link">
+                            Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+                        </span>
+                    </li>
+
+                    {% if page_obj.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if current_status %}&status={{ current_status }}{% endif %}{% if current_mailing_id %}&mailing_id={{ current_mailing_id }}{% endif %}">
+                            Вперед
+                        </a>
+                    </li>
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if current_status %}&status={{ current_status }}{% endif %}{% if current_mailing_id %}&mailing_id={{ current_mailing_id }}{% endif %}">
+                            Последняя
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </nav>
+            {% endif %}
+
+            {% else %}
+            <div class="text-center py-5">
+                <div class="text-muted mb-3">
+                    <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+                </div>
+                <h5 class="text-muted">Нет записей о попытках отправки</h5>
+                <p class="text-muted">Запустите рассылку, чтобы увидеть историю отправок</p>
+                <a href="{% url 'mailings:mailings' %}" class="btn btn-primary">
+                    <i class="bi bi-envelope"></i> Перейти к рассылкам
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="card-footer text-muted">
+            <div class="row">
+                <div class="col-md-6">
+                    <small>Показано: {{ attempts|length }} из {{ total_attempts }}</small>
+                </div>
+                <div class="col-md-6 text-end">
+                    <small>Обновлено: {% now "d.m.Y H:i:s" %}</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Легенда -->
+    <div class="card mt-3">
+        <div class="card-header">
+            <h6 class="mb-0"><i class="bi bi-info-circle"></i> Легенда ошибок</h6>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Некорректный email</span> - адрес не существует
+                </div>
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Почтовый ящик переполнен</span> - нет места
+                </div>
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Спам-фильтр</span> - письмо заблокировано
+                </div>
+            </div>
+            <div class="row mt-2">
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Greylisting</span> - временная блокировка
+                </div>
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Лимит отправки</span> - превышен лимит
+                </div>
+                <div class="col-md-4">
+                    <span class="badge bg-warning text-dark">Сетевая ошибка</span> - проблемы соединения
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Активация popover -->
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="popover"]'))
+    var popoverList = popoverTriggerList.map(function (popoverTriggerEl) {
+        return new bootstrap.Popover(popoverTriggerEl)
+    })
+});
+</script>
+{% endblock %}

@@ -1,7 +1,6 @@
 from django.shortcuts import render, redirect
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import UserCreationForm
-from django.contrib.auth.models import User
 from django.contrib import messages
 from django.core.mail import send_mail
 from django.conf import settings
@@ -11,7 +10,7 @@ from django.contrib.sites.shortcuts import get_current_site
 from django.template.loader import render_to_string
 from django.contrib.auth.tokens import default_token_generator
 from django.views.decorators.http import require_http_methods
-from .models import UserProfile
+from .models import CustomUser
 
 
 def register(request):
@@ -64,8 +63,8 @@ def register(request):
 def confirm_email(request, uidb64, token):
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
-        user = User.objects.get(pk=uid)
-    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        user = CustomUser.objects.get(pk=uid)
+    except (TypeError, ValueError, OverflowError, CustomUser.DoesNotExist):
         user = None
 
     if user is not None and default_token_generator.check_token(user, token):
@@ -75,8 +74,8 @@ def confirm_email(request, uidb64, token):
             profile.save()
         else:
             # Если профиль не существует, создаем его
-            from .models import UserProfile
-            profile = UserProfile.objects.create(user=user, email_confirmed=True)
+
+            profile = CustomUser.objects.create(user=user, email_confirmed=True)
 
         messages.success(request, 'Email успешно подтвержден!')
         login(request, user)

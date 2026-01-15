@@ -1,0 +1,130 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Главная страница{% endblock %}
+
+{% block content %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Все рассылки</h5>
+        <a href="{% url 'mailings:mailing_create' %}" class="btn btn-success btn-sm">Создать рассылку</a>
+    </div>
+    <div class="card-body">
+        {% if mailing_list %}
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Сообщение</th>
+                        <th>Дата начала</th>
+                        <th>Дата окончания</th>
+                        <th>Статус</th>
+                        {% if perms.mailings.can_view_all_mailings %}
+                        <th>Владелец</th>
+                        {% endif %}
+                        <th>Получатели</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for mailing in mailing_list %}
+                    <tr>
+                        <td>{{ mailing.id }}</td>
+                        <td>{{ mailing.message.subject|truncatechars:30 }}</td>
+                        <td>{{ mailing.start_time|date:"d.m.Y H:i" }}</td>
+                        <td>{{ mailing.end_time|date:"d.m.Y H:i" }}</td>
+                        <td>
+                            <span class="badge 
+                                {% if mailing.status == 'Создана' %}bg-secondary
+                                {% elif mailing.status == 'Запущена' %}bg-success
+                                {% else %}bg-dark{% endif %}">
+                                {{ mailing.status }}
+                            </span>
+                        </td>
+
+                        <!-- Ячейка с именем владельца -->
+                        {% if perms.mailings.can_view_all_mailings %}
+                        <td>
+                            {% if mailing.owner %}
+                                {{ mailing.owner.username }}
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+
+                        <td>{{ mailing.recipients.count }}</td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                {% if perms.mailings.can_block_mailings %}
+                                <form method="post" action="{% url 'mailings:mailing_toggle_block' mailing.id %}" style="display: inline;">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm {% if mailing.is_blocked %}btn-warning{% else %}btn-secondary{% endif %}">
+                                        {% if mailing.is_blocked %}Разблокировать{% else %}Заблокировать{% endif %}
+                                    </button>
+                                </form>
+                                {% endif %}
+                                <a href="{% url 'mailings:mailing_detail' mailing.id %}" class="btn btn-outline-primary">Подробнее</a>
+                                <a href="{% url 'mailings:mailing_update' mailing.id %}" class="btn btn-outline-primary">Изменить</a>
+                                <a href="{% url 'mailings:mailing_delete' mailing.id %}" class="btn btn-outline-danger">Удалить</a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Пагинация для рассылок -->
+{% if is_paginated %}
+<nav aria-label="Навигация по страницам">
+    <ul class="pagination justify-content-center">
+        {% if page_obj.has_previous %}
+        <li class="page-item">
+            <a class="page-link" href="?page=1{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                <i class="bi bi-chevron-double-left"></i>
+            </a>
+        </li>
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                Назад
+            </a>
+        </li>
+        {% endif %}
+
+        <li class="page-item disabled">
+            <span class="page-link">
+                Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+            </span>
+        </li>
+
+        {% if page_obj.has_next %}
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                Вперед
+            </a>
+        </li>
+        <li class="page-item">
+            <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}">
+                <i class="bi bi-chevron-double-right"></i>
+            </a>
+        </li>
+        {% endif %}
+    </ul>
+</nav>
+
+<div class="text-center text-muted">
+    Всего рассылок: {{ page_obj.paginator.count }}
+</div>
+{% endif %}
+
+        {% else %}
+        <div class="alert alert-info">
+            <p class="mb-0">Нет созданных рассылок. <a href="{% url 'mailings:mailing_create' %}" class="alert-link">Создайте первую рассылку</a></p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+{% endblock %}

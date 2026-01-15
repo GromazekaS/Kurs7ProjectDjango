@@ -2,9 +2,10 @@ import json
 import os
 from django.core.management.base import BaseCommand
 from django.utils import timezone
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from mailings.models import Client, Message, Mailing
-from users.models import UserProfile
+
+User = get_user_model()
 
 
 class Command(BaseCommand):
@@ -14,7 +15,7 @@ class Command(BaseCommand):
         parser.add_argument(
             '--file',
             type=str,
-            default='test_data.json',
+            default='test_mailings.json',
             help='Путь к JSON файлу с тестовыми данными'
         )
 
@@ -49,20 +50,15 @@ class Command(BaseCommand):
                 username=user_info['username'],
                 defaults={
                     'email': user_info['email'],
-                    'is_active': True
+                    'is_active': True,
+                    'email_confirmed': True,  # Поле теперь в CustomUser
                 }
             )
 
             if created:
                 # Устанавливаем пароль
-                user.set_password('testpass123')
+                user.set_password('user123')
                 user.save()
-
-                # Создаем профиль
-                profile, created_profile = UserProfile.objects.get_or_create(
-                    user=user,
-                    defaults={'email_confirmed': True}
-                )
                 self.stdout.write(self.style.SUCCESS(f'Создан пользователь: {user.username}'))
             else:
                 self.stdout.write(f'Пользователь {user.username} уже существует')
@@ -226,17 +222,15 @@ class Command(BaseCommand):
             username='manager',
             defaults={
                 'email': 'manager@example.com',
-                'is_staff': True
+                'is_staff': True,
+                'is_superuser': True,  # Делаем суперпользователем для доступа к админке
+                'email_confirmed': True,
             }
         )
 
         if created:
             manager_user.set_password('manager123')
             manager_user.save()
-            profile, _ = UserProfile.objects.get_or_create(
-                user=manager_user,
-                defaults={'email_confirmed': True}
-            )
             self.stdout.write(self.style.SUCCESS('Создан менеджер (логин: manager, пароль: manager123)'))
 
         # Создаем несколько тестовых сообщений для менеджера
@@ -315,5 +309,5 @@ class Command(BaseCommand):
             f'  • user1 / testpass123\n'
             f'  • user2 / testpass123\n'
             f'  • user3 / testpass123\n'
-            f'  • manager / manager123 (менеджер)\n'
+            f'  • manager / manager123 (менеджер/администратор)\n'
         ))
