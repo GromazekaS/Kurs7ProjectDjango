@@ -1,0 +1,40 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Удаление сообщения{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-danger text-white">
+                <h4 class="mb-0">Подтверждение удаления</h4>
+            </div>
+            <div class="card-body">
+                <p class="lead">Вы уверены, что хотите удалить сообщение?</p>
+                
+                <div class="alert alert-warning">
+                    <h5>"{{ object.subject }}"</h5>
+                    <p class="mb-0"><strong>Используется в рассылках:</strong> {{ object.mailings.count }}</p>
+                </div>
+                
+                {% if object.mailings.count > 0 %}
+                <div class="alert alert-danger">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <strong>Внимание!</strong> Это сообщение используется в {{ object.mailings.count }} рассылках.
+                    После удаления эти рассылки не смогут отправлять письма.
+                </div>
+                {% endif %}
+                
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-flex justify-content-between">
+                        <a href="{% url 'mailings:message_list' %}" class="btn btn-secondary">Отмена</a>
+                        <button type="submit" class="btn btn-danger">Удалить</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

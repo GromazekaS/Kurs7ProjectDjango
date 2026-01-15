@@ -1,0 +1,108 @@
+{% extends 'mailings/base.html' %}
+{% load static %}
+
+{% block title %}Просмотр рассылки #{{ mailing.id }}{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="row">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h4 class="mb-0"><i class="bi bi-eye"></i> Просмотр рассылки #{{ mailing.id }}</h4>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-body">
+                                    <h5 class="card-title">Статус</h5>
+                                    {% if mailing.status == "Создана" %}
+                                        <span class="badge bg-warning fs-5">{{ mailing.status }}</span>
+                                    {% elif mailing.status == "Запущена" %}
+                                        <span class="badge bg-success fs-5">{{ mailing.status }}</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary fs-5">{{ mailing.status }}</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-body">
+                                    <h5 class="card-title">Получателей</h5>
+                                    <p class="display-6">{{ total_recipients }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <table class="table table-bordered">
+                        <tr>
+                            <th style="width: 200px;">ID рассылки:</th>
+                            <td>{{ mailing.id }}</td>
+                        </tr>
+                        <tr>
+                            <th>Дата начала:</th>
+                            <td>{{ mailing.start_time|date:"d.m.Y H:i" }}</td>
+                        </tr>
+                        <tr>
+                            <th>Дата окончания:</th>
+                            <td>{{ mailing.end_time|date:"d.m.Y H:i" }}</td>
+                        </tr>
+                        <tr>
+                            <th>Сообщение:</th>
+                            <td>
+                                <strong>{{ mailing.message.subject }}</strong>
+                                <p class="mt-2">{{ mailing.message.body }}</p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                <div class="card-footer">
+                    <div class="d-flex justify-content-between">
+                        <a href="{% url 'mailings:mailings' %}" class="btn btn-secondary">
+                            <i class="bi bi-arrow-left"></i> Назад к списку
+                        </a>
+                        <div>
+                            <a href="{% url 'mailings:mailing_update' mailing.id %}" class="btn btn-warning">
+                                <i class="bi bi-pencil"></i> Редактировать
+                            </a>
+                            <a href="{% url 'mailings:mailing_delete' mailing.id %}" class="btn btn-danger">
+                                <i class="bi bi-trash"></i> Удалить
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="bi bi-people"></i> Получатели ({{ total_recipients }})</h5>
+                </div>
+                <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                    {% if recipients_list %}
+                        <div class="list-group">
+                            {% for client in recipients_list %}
+                            <div class="list-group-item">
+                                <h6 class="mb-1">{{ client.full_name }}</h6>
+                                <p class="mb-1 text-muted small">
+                                    <i class="bi bi-envelope"></i> {{ client.email }}
+                                </p>
+                                {% if client.comment %}
+                                <p class="mb-0 small">{{ client.comment }}</p>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-muted">Нет получателей</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

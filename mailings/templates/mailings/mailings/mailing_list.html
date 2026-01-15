@@ -1,0 +1,213 @@
+{% extends 'mailings/base.html' %}
+{% load humanize %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-envelope"></i> Мои рассылки</h2>
+    <a href="{% url 'mailings:mailing_create' %}" class="btn btn-primary">
+        <i class="bi bi-plus-circle"></i> Новая рассылка
+    </a>
+</div>
+
+{% if messages %}
+<div class="mb-3">
+    {% for message in messages %}
+    <div class="alert alert-{{ message.tags }} alert-dismissible fade show">
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Название</th>
+                        <th>Статус</th>
+                        <th>Период</th>
+                        <th>Клиентов</th>
+                        <th>Статистика отправки</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for mailing in mailings %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'mailings:mailing_detail' mailing.pk %}"
+                               class="text-decoration-none">
+                                {{ mailing.name }}
+                            </a>
+                            <br>
+                            <small class="text-muted">
+                                Тема: {{ mailing.message.subject|truncatechars:30 }}
+                            </small>
+                        </td>
+
+                        <td>
+                            <span class="badge bg-{{ mailing.status_color }}">
+                                {{ mailing.get_status_display }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <small>
+                                <div>{{ mailing.start_time|date:"d.m.Y H:i" }}</div>
+                                <div>{{ mailing.end_time|date:"d.m.Y H:i" }}</div>
+                            </small>
+                        </td>
+
+                        <td>
+                            <span class="badge bg-secondary">
+                                {{ mailing.total_clients }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {% if mailing.total_attempts > 0 %}
+                            <div class="progress mb-1" style="height: 20px;">
+                                {% widthratio mailing.success_attempts mailing.total_clients 100 as success_width %}
+                                {% widthratio mailing.failed_attempts mailing.total_clients 100 as failed_width %}
+
+                                <div class="progress-bar bg-success"
+                                     style="width: {{ success_width }}%"
+                                     title="Успешно: {{ mailing.success_attempts }}">
+                                    {{ mailing.success_attempts }}
+                                </div>
+
+                                {% if mailing.failed_attempts > 0 %}
+                                <div class="progress-bar bg-danger"
+                                     style="width: {{ failed_width }}%"
+                                     title="Ошибок: {{ mailing.failed_attempts }}">
+                                    {{ mailing.failed_attempts }}
+                                </div>
+                                {% endif %}
+                            </div>
+
+                            <small class="text-muted">
+                                {% if mailing.success_attempts > 0 %}
+                                <span class="text-success">
+                                    ✓ {{ mailing.success_attempts }}
+                                </span>
+                                {% endif %}
+
+                                {% if mailing.failed_attempts > 0 %}
+                                <span class="text-danger ms-2">
+                                    ✗ {{ mailing.failed_attempts }}
+                                </span>
+                                {% endif %}
+
+                                {% if mailing.total_attempts < mailing.total_clients %}
+                                <span class="text-secondary ms-2">
+                                    ⏳ {{ mailing.total_clients|add:mailing.total_attempts|negate }}
+                                </span>
+                                {% endif %}
+                            </small>
+                            {% else %}
+                            <span class="text-muted">Еще не отправлялась</span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <a href="{% url 'mailings:mailing_detail' mailing.pk %}"
+                                   class="btn btn-outline-primary" title="Просмотр">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+
+                                <a href="{% url 'mailings:mailing_update' mailing.pk %}"
+                                   class="btn btn-outline-secondary" title="Редактировать">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+
+                                {% if mailing.is_active and mailing.owner == request.user %}
+                                <form method="post" action="{% url 'mailings:mailing_list' %}"
+                                      class="d-inline"
+                                      onsubmit="return confirm('Запустить имитацию рассылки?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="mailing_id" value="{{ mailing.pk }}">
+                                    <button type="submit" class="btn btn-outline-success" title="Запустить рассылку">
+                                        <i class="bi bi-play-fill"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+
+                                <a href="{% url 'mailings:mailing_delete' mailing.pk %}"
+                                   class="btn btn-outline-danger" title="Удалить">
+                                    <i class="bi bi-trash"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4">
+                            <div class="text-muted">
+                                <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+                                <p class="mt-2">У вас пока нет рассылок</p>
+                                <a href="{% url 'mailings:mailing_create' %}" class="btn btn-primary btn-sm">
+                                    Создать первую рассылку
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card-footer text-muted">
+        <div class="row">
+            <div class="col-md-4">
+                <small>Всего рассылок: {{ mailings.count }}</small>
+            </div>
+            <div class="col-md-4 text-center">
+                {% with active=mailings|length %}
+                <small>Активных: {{ mailings|length }}</small>
+                {% endwith %}
+            </div>
+            <div class="col-md-4 text-end">
+                <small>
+                    {% now "d.m.Y H:i" %}
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Легенда статусов -->
+<div class="card mt-3">
+    <div class="card-header">
+        <h6 class="mb-0"><i class="bi bi-info-circle"></i> Легенда</h6>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-4">
+                <span class="badge bg-secondary">Создана</span> - еще не началась
+            </div>
+            <div class="col-md-4">
+                <span class="badge bg-primary">Запущена</span> - активна сейчас
+            </div>
+            <div class="col-md-4">
+                <span class="badge bg-success">Завершена</span> - время истекло
+            </div>
+        </div>
+        <div class="row mt-2">
+            <div class="col-md-4">
+                <span class="text-success">✓ Успешно</span> - письмо принято сервером
+            </div>
+            <div class="col-md-4">
+                <span class="text-danger">✗ Ошибка</span> - проблема с отправкой
+            </div>
+            <div class="col-md-4">
+                <span class="text-secondary">⏳ Ожидание</span> - еще не отправлено
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
