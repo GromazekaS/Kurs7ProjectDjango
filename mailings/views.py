@@ -13,6 +13,7 @@ from .services.mail_simulator import MailSimulator
 from users.models import CustomUser
 from django.views.decorators.http import require_POST
 from django.utils.decorators import method_decorator
+from django.core.cache import cache
 
 
 
@@ -23,6 +24,12 @@ class IndexView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         now = timezone.now()
+        cache_key = f'index_stats_{self.request.user.id if self.request.user.is_authenticated else "anon"}'
+
+        # Пытаемся получить данные из кеша
+        cached_stats = cache.get(cache_key)
+        if cached_stats is not None:
+            return {**context, **cached_stats}
 
         # Для неавторизованных пользователей показываем общую статистику
         if not self.request.user.is_authenticated:
@@ -40,6 +47,14 @@ class IndexView(TemplateView):
             context['unique_recipients'] = Client.objects.filter(
                 mailings__isnull=False
             ).distinct().count()
+
+            stats_to_cache = {
+                'total_mailings': context['total_mailings'],
+                'active_mailings': context['active_mailings'],
+                # ... другие статистические поля ...
+            }
+            # Сохраняем в кеш на 5 минут (300 секунд)
+            cache.set(cache_key, stats_to_cache, timeout=300)
             return context
 
         # Проверяем, заблокирован ли пользователь (прямое поле в CustomUser)
